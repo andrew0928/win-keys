@@ -1,0 +1,28 @@
+schema_version: 1
+kind: attempt
+id: attempt-18f4240c3847de00-bc50-0
+title: Implement S-30
+status: done
+description: ''
+refs:
+- S-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: Codex
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:43:06.130Z
+updated_at: 2026-12-24T09:08:12.387Z
+data:
+  base: 2b43a5be655b7f5d05dd62b87294d632e7ca1b40
+  branch: aep/S-30-attempt-18f4240c3847de00-bc50-0
+  cli_version: 5.0.4
+  guidance_digest: c5513c4eaded04be0d9990e78c9fa8ec57380d2d7365d899863e5dee4ee49e3b
+  store: /Users/andrew/Workspace/Code/win-keys
+  worktree: /Users/andrew/Workspace/Code/win-keys/.aep/worktrees/attempt-18f4240c3847de00-bc50-0

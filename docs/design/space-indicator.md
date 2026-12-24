@@ -1,5 +1,7 @@
 # S-16 精簡版 Mission Control 空間列
 
+本文依各次實作保留當時行為。後續 [S-30](display-session-isolation.md) 已改由主迴圈按需查詢排列，放開任一鍵就取消未送出的步驟。面板、排列與焦點只屬於單次選取。
+
 按住左 Option + N，顯示該螢幕的 Control + ↑（Mission Control）空間列縮影。依原順序每個 Space 一格，包含目前所在格。用編號與空框表達位置，不開啟 Mission Control 或擷取視窗內容。例如第一台螢幕有三個 Space，左右各有一個時，顯示 `□ [1] □`，按 → 可往右切一格。[1] 固定在第一台螢幕中央，數字沿用 `win-keys monitors` 的快捷鍵編號。空框只描述該螢幕上的其他 Space。
 
 ## 方向鍵與顯示驗收

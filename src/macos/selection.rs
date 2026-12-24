@@ -1,5 +1,5 @@
 //! Only physical presses that we claimed may consume repeats and releases.
-use super::monitors::Target;
+use super::{monitors::Target, spaces::Runtime};
 use std::collections::VecDeque;
 use win_keys::hotkeys::{KeyEvent, Kind};
 
@@ -12,61 +12,89 @@ const RIGHT: u64 = 0x40;
 const SHIFT: u64 = 1 << 17;
 const EXTRA: u64 = SHIFT | (1 << 18) | (1 << 20) | RIGHT;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Step {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    Arrow(u16),
+    Focus(u64),
+}
+
+// One accepted physical press. Nothing in this queue can target a second
+// display. The main loop temporarily takes runtime during AppKit calls.
+pub(super) struct DisplaySession {
+    pub id: u64,
     pub target: Target,
-    pub press: u64,
-    pub key: u16,
-    pub input_epoch: u64,
+    pub steps: VecDeque<Step>,
+    pub runtime: Option<Runtime>,
 }
 
 #[derive(Default)]
 pub(super) struct Selection {
-    pub selected: Option<Target>,
-    pub steps: VecDeque<Step>,
-    pub press: u64,
+    pub active: Option<DisplaySession>,
+    // At most one session has reached AppKit since the last main-loop turn.
+    // The tap revokes it immediately, but never calls AppKit or AX itself.
+    pub closing: Option<Runtime>,
     pub cancelled: bool,
+    press: u64,
     pub input_epoch: u64,
     left: bool,
     display_attempted: bool,
     captured: u32,
-    focus_requested: bool,
+    // Only the initiating digit can prolong the terminal input guard.
+    chord_key: Option<u16>,
+    // Input pairing only. Also guards the held digit after successful I.
+    terminal_chord: bool,
 }
 
 impl Selection {
     pub fn reset(&mut self) {
-        *self = Self {
-            press: self.press,
-            cancelled: true,
-            ..Self::default()
-        };
+        self.invalidate();
+        self.left = false;
+        self.display_attempted = false;
+        self.captured = 0;
+        self.chord_key = None;
+        self.terminal_chord = false;
+        self.input_epoch = self.input_epoch.wrapping_add(1);
+    }
+
+    fn release(&mut self) {
+        if let Some(runtime) = self.active.take().and_then(|s| s.runtime) {
+            debug_assert!(self.closing.is_none());
+            self.closing = Some(runtime);
+        }
     }
 
     pub fn invalidate(&mut self) {
-        // Keep ownership of previously swallowed keys until their matching up.
-        self.selected = None;
-        self.steps.clear();
+        self.release();
         self.cancelled = true;
     }
 
-    // Only close the gesture that requested focus, never a newer selection.
-    pub fn finish_focus(&mut self, press: u64, success: bool) {
-        if self.press != press {
-            return;
+    pub fn owns(&self, id: u64) -> bool {
+        self.active.as_ref().is_some_and(|s| s.id == id)
+    }
+
+    pub fn cancel(&mut self, id: u64) {
+        if self.owns(id) {
+            self.invalidate();
         }
-        if success {
-            self.selected = None;
-            self.steps.retain(|step| step.press != press);
-        } else {
-            self.focus_requested = false;
+    }
+
+    pub fn finish_focus(&mut self, id: u64, success: bool) {
+        if self.owns(id) {
+            if success {
+                self.release();
+            } else {
+                self.terminal_chord = false;
+            }
         }
     }
 
     pub fn cancel_stale(&mut self, generation: u64) {
-        if self.selected.is_some_and(|t| t.generation != generation) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|s| s.target.generation != generation)
+        {
             self.invalidate();
-        } else {
-            self.steps.retain(|s| s.target.generation == generation);
         }
     }
 
@@ -81,7 +109,9 @@ impl Selection {
                 self.left = flags & OPTION != 0 && (flags & RIGHT == 0 || flags & LEFT != 0);
                 if !self.left {
                     self.display_attempted = false;
-                    self.selected = None;
+                    self.chord_key = None;
+                    self.terminal_chord = false;
+                    self.release();
                 }
             }
             return false;
@@ -113,16 +143,21 @@ impl Selection {
                 return true;
             }
             self.captured &= !bit;
-            if self.selected.is_some_and(|t| t.index == index) {
+            if self
+                .active
+                .as_ref()
+                .is_some_and(|s| s.target.index == index)
+            {
                 if key.kind == Kind::Down {
                     // A new physical down (not autorepeat) proves we missed the up.
                     self.invalidate();
                 } else {
-                    self.selected = None;
+                    self.release();
                 }
             }
-            if self.captured & 0x1ff == 0 {
-                self.focus_requested = false;
+            if self.chord_key == Some(key.keycode) {
+                self.chord_key = None;
+                self.terminal_chord = false;
             }
             if key.kind == Kind::Up {
                 return true;
@@ -142,7 +177,7 @@ impl Selection {
         }
         // I is the terminal action. Ignore further shortcut presses while
         // the selected digit is held, including while animation settles.
-        if self.focus_requested && self.captured & 0x1ff != 0 {
+        if self.terminal_chord {
             self.captured |= bit;
             return true;
         }
@@ -150,47 +185,48 @@ impl Selection {
             return false;
         }
         if index >= 9 {
-            let Some(target) = self.selected else {
+            let Some(active) = self.active.as_mut() else {
                 // Keep L/I in display mode until left Option-up, even if the
                 // digit was invalid, released, or focus already completed.
-                if self.captured & 0x1ff != 0
-                    || (self.display_attempted && matches!(index, 12 | 13))
+                if self.chord_key.is_some() || (self.display_attempted && matches!(index, 12 | 13))
                 {
                     self.captured |= bit;
                     return true;
                 }
                 return false;
             };
-            // Bound the backlog when physical presses outpace the system animation.
-            // Reserve the terminal I action even when the direction queue is full.
-            if self.steps.len() < 8 || key.keycode == 34 {
-                if key.keycode == 34 {
-                    self.focus_requested = true;
-                }
-                self.steps.push_back(Step {
-                    target,
-                    press: self.press,
-                    key: match key.keycode {
-                        34 => 34,
-                        123 | 38 => 123,
-                        _ => 124,
-                    },
-                    input_epoch: self.input_epoch,
-                });
+            // The terminal chord blocks any additional presses until
+            // focus fails or the digit is released. Reserve one slot for I.
+            if key.keycode == 34 {
+                self.terminal_chord = true;
+                active.steps.push_back(Step::Focus(self.input_epoch));
+            } else if active.steps.len() < 8 {
+                let arrow = if matches!(key.keycode, 123 | 38) {
+                    123
+                } else {
+                    124
+                };
+                active.steps.push_back(Step::Arrow(arrow));
             }
             self.captured |= bit;
             return true;
         }
         self.display_attempted = true;
-        if self.selected.is_some() {
+        if self.active.is_some() {
             return false;
         }
         let Some(target) = resolve(index) else {
             return false;
         };
         self.press = self.press.wrapping_add(1);
-        self.selected = Some(target);
-        self.focus_requested = false;
+        self.chord_key = Some(key.keycode);
+        self.active = Some(DisplaySession {
+            id: self.press,
+            target,
+            steps: VecDeque::new(),
+            runtime: None,
+        });
+        self.terminal_chord = false;
         self.captured |= bit;
         true
     }
@@ -219,6 +255,34 @@ mod tests {
         s
     }
     #[test]
+    fn another_held_digit_cannot_inherit_terminal_guard() {
+        let mut s = held();
+        assert!(s.filter(event(18, Down, OPTION)));
+        assert!(s.filter(event(34, Down, OPTION)));
+        assert!(s.filter(event(34, Up, OPTION)));
+        assert!(s.filter(event(19, Down, OPTION)));
+        s.finish_focus(s.press, true);
+        assert!(s.filter(event(18, Up, OPTION)));
+        assert!(!s.filter(event(14, Down, OPTION)));
+        assert!(s.filter(event(37, Down, OPTION)));
+        assert!(s.filter(event(19, Up, OPTION)));
+        assert!(s.filter(event(19, Down, OPTION)));
+        assert_eq!(s.active.as_ref().unwrap().target.index, 1);
+    }
+    #[test]
+    fn option_first_leaves_only_the_matching_key_up_captured() {
+        let mut s = held();
+        assert!(s.filter(event(18, Down, OPTION)));
+        assert!(s.filter(event(34, Down, OPTION)));
+        assert!(s.filter(event(34, Up, OPTION)));
+        s.filter(event(58, FlagsChanged, 0));
+        s.filter(event(58, FlagsChanged, OPTION | LEFT));
+        assert!(!s.filter(event(34, Down, OPTION)));
+        assert!(s.filter(event(19, Down, OPTION)));
+        assert!(s.filter(event(18, Up, OPTION)));
+        assert_eq!(s.active.as_ref().unwrap().target.index, 1);
+    }
+    #[test]
     fn top_row_zero_passes_through_but_guards_l_and_i_while_held() {
         let mut s = held();
         for kind in [Down, Repeat] {
@@ -228,11 +292,10 @@ mod tests {
             assert!(s.filter(event(code, Down, OPTION)));
             assert!(s.filter(event(code, Up, OPTION)));
         }
-        assert!(s.selected.is_none());
-        assert!(s.steps.is_empty());
+        assert!(s.active.is_none());
         assert!(!s.filter(event(29, Up, OPTION)));
         assert!(s.filter(event(18, Down, OPTION)));
-        assert_eq!(s.selected.unwrap().index, 0);
+        assert_eq!(s.active.as_ref().unwrap().target.index, 0);
     }
     #[test]
     fn both_release_orders_and_reselection() {
@@ -240,15 +303,15 @@ mod tests {
             let mut s = held();
             assert!(s.filter(event(19, Down, OPTION)));
             assert!(s.filter(event(19, Repeat, OPTION)));
-            assert_eq!(s.selected.map(|t| t.index), Some(1));
+            assert_eq!(s.active.as_ref().map(|a| a.target.index), Some(1));
             assert!(!s.filter(event(18, Down, OPTION)));
             assert!(!s.filter(event(18, Up, OPTION)));
             if option_first {
                 assert!(!s.filter(event(58, FlagsChanged, 0)));
-                assert_eq!(s.selected, None);
+                assert!(s.active.is_none());
             }
             assert!(s.filter(event(19, Up, 0)));
-            assert_eq!(s.selected, None);
+            assert!(s.active.is_none());
             assert_eq!(s.filter(event(18, Down, OPTION)), !option_first);
         }
     }
@@ -261,7 +324,7 @@ mod tests {
         assert!(!s.filter(event(20, Down, OPTION)));
         assert!(!s.filter(event(123, Down, OPTION)));
         assert!(!s.filter(event(18, Repeat, OPTION)));
-        assert_eq!(s.selected, None);
+        assert!(s.active.is_none());
     }
     #[test]
     fn arrows_and_jl_are_equivalent_and_shift_passes() {
@@ -278,18 +341,24 @@ mod tests {
             assert!(!s.filter(event(code, Repeat, OPTION | SHIFT)));
             assert!(!s.filter(event(code, Up, OPTION | SHIFT)));
         }
-        assert!(s.steps.is_empty());
+        assert!(s.active.as_ref().unwrap().steps.is_empty());
         for (code, arrow) in [(123, 123), (124, 124), (38, 123), (37, 124)] {
             assert!(s.filter(event(code, Down, OPTION)));
             // Even if Shift is pressed mid-key, we still own its release.
             assert!(s.filter(event(code, Repeat, OPTION | SHIFT)));
             assert!(s.filter(event(code, Up, OPTION | SHIFT)));
-            assert_eq!(s.steps.pop_front().unwrap().key, arrow);
+            assert_eq!(
+                s.active.as_mut().unwrap().steps.pop_front(),
+                Some(Step::Arrow(arrow))
+            );
         }
         assert!(!s.filter(event(34, Down, OPTION | SHIFT)));
         assert!(!s.filter(event(34, Up, OPTION | SHIFT)));
         assert!(s.filter(event(34, Down, OPTION)));
-        assert_eq!(s.steps.pop_front().unwrap().key, 34);
+        assert_eq!(
+            s.active.as_mut().unwrap().steps.pop_front(),
+            Some(Step::Focus(0))
+        );
         assert!(s.filter(event(34, Up, 0)));
         assert!(s.filter(event(18, Up, 0)));
         assert!(s.filter(event(37, Down, OPTION)));
@@ -300,21 +369,24 @@ mod tests {
         assert!(!s.filter(event(34, Down, OPTION)));
         assert!(s.filter(event(18, Down, OPTION)));
         assert!(s.filter(event(34, Down, OPTION)));
-        assert_eq!(s.steps.pop_front().unwrap().key, 34);
+        assert_eq!(
+            s.active.as_mut().unwrap().steps.pop_front(),
+            Some(Step::Focus(0))
+        );
         // No directions or unrelated global shortcuts while I is pending.
         for code in [38, 37, 123, 124, 14, 0, 1, 19] {
             assert!(s.filter(event(code, Down, OPTION)));
             assert!(s.filter(event(code, Up, OPTION)));
         }
-        assert!(s.steps.is_empty());
+        assert!(s.active.as_ref().unwrap().steps.is_empty());
         let press = s.press;
         s.finish_focus(press, true);
-        assert_eq!(s.selected, None);
+        assert!(s.active.is_none());
         assert!(s.filter(event(34, Repeat, OPTION)));
         assert!(s.filter(event(34, Up, OPTION)));
         assert!(s.filter(event(37, Down, OPTION)));
         assert!(s.filter(event(37, Up, OPTION)));
-        assert!(s.steps.is_empty());
+        assert!(s.active.is_none());
         assert!(s.filter(event(18, Up, OPTION)));
         assert!(s.filter(event(34, Down, OPTION)));
         assert!(s.filter(event(37, Down, OPTION)));
@@ -326,16 +398,19 @@ mod tests {
         assert!(s.filter(event(18, Down, OPTION)));
         assert!(s.filter(event(34, Down, OPTION)));
         let press = s.press;
-        s.steps.clear();
+        s.active.as_mut().unwrap().steps.clear();
         s.finish_focus(press, false);
-        assert_eq!(s.selected.map(|t| t.index), Some(0));
+        assert_eq!(s.active.as_ref().map(|a| a.target.index), Some(0));
         assert!(s.filter(event(34, Up, OPTION)));
         assert!(s.filter(event(34, Down, OPTION)));
-        assert_eq!(s.steps.pop_front().unwrap().key, 34);
+        assert_eq!(
+            s.active.as_mut().unwrap().steps.pop_front(),
+            Some(Step::Focus(0))
+        );
         assert!(s.filter(event(18, Up, OPTION)));
         assert!(s.filter(event(19, Down, OPTION)));
         s.finish_focus(press, true);
-        assert_eq!(s.selected.map(|t| t.index), Some(1));
+        assert_eq!(s.active.as_ref().map(|a| a.target.index), Some(1));
     }
     #[test]
     fn aborted_selection_cannot_trigger_standalone_i_or_l() {
@@ -346,7 +421,7 @@ mod tests {
             assert!(s.filter(event(code, Down, OPTION)));
             assert!(s.filter(event(code, Up, OPTION)));
         }
-        assert!(s.steps.is_empty());
+        assert!(s.active.is_none());
         assert!(s.filter(event(18, Up, OPTION)));
         assert!(s.filter(event(34, Down, OPTION)));
         assert!(s.filter(event(37, Down, OPTION)));
@@ -357,12 +432,12 @@ mod tests {
         assert!(s.filter(event(19, Down, OPTION)));
         s.invalidate();
 
-        assert_eq!(s.selected, None);
+        assert!(s.active.is_none());
         assert!(s.filter(event(19, Up, OPTION)));
         assert!(!s.filter_with(event(19, Down, OPTION), |_| None));
         assert!(s.filter(event(18, Down, OPTION)));
         s.reset();
-        assert_eq!(s.selected, None);
+        assert!(s.active.is_none());
         assert!(!s.filter(event(18, Up, 0)));
     }
 
@@ -379,14 +454,12 @@ mod tests {
             display.id = id;
             display.bounds.x = f64::from(id) * 100.;
             assert!(s.filter_with(down, |_| Some(display)));
-            assert_eq!(s.selected, Some(display));
+            assert_eq!(s.active.as_ref().unwrap().target, display);
             assert!(s.filter_with(event(18, Repeat, OPTION), skip));
             assert!(s.filter_with(event(124, Down, OPTION), skip));
             assert!(s.filter_with(event(124, Up, OPTION), skip));
             assert!(s.filter_with(event(18, Up, OPTION), skip));
-            assert!(s.selected.is_none());
-            assert_eq!(s.steps.pop_front().unwrap().target, display);
-            assert!(s.steps.is_empty());
+            assert!(s.active.is_none());
         }
     }
 
@@ -397,7 +470,7 @@ mod tests {
             assert!(s.filter(event(19, Down, OPTION)));
             assert!(s.filter(event(123, Down, OPTION)));
             s.cancel_stale(1);
-            assert!(s.selected.is_none() && s.steps.is_empty());
+            assert!(s.active.is_none());
             assert!(s.filter(event(123, Up, OPTION)));
             // No digit release reached the tap during reconfiguration.
         }
@@ -419,7 +492,7 @@ mod tests {
         new.generation = 1;
         assert!(s.filter_with(event(18, Down, OPTION), |_| Some(new)));
         s.cancel_stale(1);
-        assert_eq!(s.selected, Some(new));
-        assert!(s.steps.is_empty());
+        assert_eq!(s.active.as_ref().unwrap().target, new);
+        assert!(s.active.as_ref().unwrap().steps.is_empty());
     }
 }

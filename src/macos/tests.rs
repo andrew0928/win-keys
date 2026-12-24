@@ -10,7 +10,7 @@ unsafe extern "C" {
 }
 
 // Exercise the callback with local Quartz objects. Never post or create a tap.
-fn deliver(session: &Session, kind: u32, event: &Owned) -> Ref {
+fn deliver(session: &TapContext, kind: u32, event: &Owned) -> Ref {
     unsafe {
         handle(
             ptr::null_mut(),
@@ -25,7 +25,7 @@ fn deliver(session: &Session, kind: u32, event: &Owned) -> Ref {
 fn only_a_complete_ordered_pair_passes() {
     let down = probe_event(true).unwrap();
     let up = probe_event(false).unwrap();
-    let session = Session::new(State::AwaitDown);
+    let session = TapContext::new(State::AwaitDown);
     assert!(deliver(&session, DOWN, &down).is_null());
     assert_eq!(session.state.get(), State::AwaitUp);
     assert!(deliver(&session, UP, &up).is_null());
@@ -42,7 +42,7 @@ fn incomplete_or_reversed_pair_is_not_a_success() {
 
 #[test]
 fn pass_through_even_for_tagged_events_outside_probe() {
-    let session = Session::new(State::PassThrough);
+    let session = TapContext::new(State::PassThrough);
     let event = probe_event(true).unwrap();
     assert_eq!(deliver(&session, DOWN, &event), event.raw());
     assert_eq!(session.state.get(), State::PassThrough);
@@ -50,7 +50,7 @@ fn pass_through_even_for_tagged_events_outside_probe() {
 
 #[test]
 fn untagged_f20_does_not_advance_the_probe() {
-    let session = Session::new(State::AwaitDown);
+    let session = TapContext::new(State::AwaitDown);
     let raw = unsafe { CGEventCreateKeyboardEvent(ptr::null_mut(), F20, true) };
     let event = Owned::new(raw, "create plain F20").unwrap();
     assert_eq!(deliver(&session, DOWN, &event), event.raw());
@@ -74,7 +74,7 @@ fn tag_pid_and_key_must_all_match() {
 #[test]
 fn disabled_tap_is_a_failure_even_without_an_event() {
     for kind in [TIMEOUT, USER_DISABLED] {
-        let session = Session::new(State::AwaitUp);
+        let session = TapContext::new(State::AwaitUp);
         unsafe {
             handle(
                 ptr::null_mut(),
@@ -98,7 +98,7 @@ fn fixture(code: u16, down: bool, flags: u64, at: Sample) -> Owned {
     event
 }
 
-fn filtered(session: &Session, event: &Owned, now: Sample) -> bool {
+fn filtered(session: &TapContext, event: &Owned, now: Sample) -> bool {
     let result = unsafe { filter_shortcut(session, CGEventGetType(event.raw()), event.raw(), now) };
     assert!(result.is_null() || result == event.raw());
     result.is_null()
@@ -113,7 +113,7 @@ fn quartz_press_filters_both_edges_and_yields_one_deferred_action() {
         (0, Action::AppleMenu),
         (L, Action::LockScreen),
     ] {
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         let now = Sample::clock(false);
         for side in [0x20, 0x40] {
             let down = fixture(code, true, OPTION | side, now);
@@ -132,8 +132,8 @@ fn quartz_press_filters_both_edges_and_yields_one_deferred_action() {
 
 #[test]
 fn native_chords_extra_modifiers_and_probe_mode_pass_unchanged() {
-    let active = Session::new(State::Shortcuts);
-    let probe = Session::new(State::PassThrough);
+    let active = TapContext::new(State::Shortcuts);
+    let probe = TapContext::new(State::PassThrough);
     let now = Sample::clock(false);
     for (code, flags) in [
         (E, 0),
@@ -164,7 +164,7 @@ fn native_chords_extra_modifiers_and_probe_mode_pass_unchanged() {
 
 #[test]
 fn software_events_do_not_trigger_or_end_a_physical_press() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let now = Sample::clock(false);
     for tag in [0, FINDER_TAG, LOCK_TAG, PROBE_TAG] {
         let down = tagged_event(L, true, OPTION, tag).unwrap();
@@ -190,7 +190,7 @@ fn software_events_do_not_trigger_or_end_a_physical_press() {
 
 #[test]
 fn lock_is_a_tagged_control_command_q_pair_without_option() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let now = Sample::clock(false);
     for (event, kind) in action_pair(Q, CONTROL_COMMAND, LOCK_TAG)
         .unwrap()
@@ -217,7 +217,7 @@ fn lock_is_a_tagged_control_command_q_pair_without_option() {
 
 #[test]
 fn secure_input_passes_keys_and_cancels_in_flight_actions() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let start = Sample::clock(false);
     let secure = Sample {
         secure: true,
@@ -255,7 +255,7 @@ fn secure_input_passes_keys_and_cancels_in_flight_actions() {
 #[test]
 fn a_silent_secure_interval_or_sleep_clears_pairs_and_prevents_replay() {
     for sleeping in [false, true] {
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         let start = Sample::clock(false);
         let before = fixture(L, true, OPTION, start);
         assert!(filtered(&session, &before, start));
@@ -287,7 +287,7 @@ fn a_silent_secure_interval_or_sleep_clears_pairs_and_prevents_replay() {
 
 #[test]
 fn delayed_event_or_delayed_dispatch_never_locks_later() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let now = Sample::clock(false);
     let late = Sample {
         uptime: now.uptime + 300_000_000,
@@ -304,7 +304,7 @@ fn delayed_event_or_delayed_dispatch_never_locks_later() {
 #[test]
 fn tap_loss_drops_the_pending_action_and_passes_subsequent_events() {
     for kind in [TIMEOUT, USER_DISABLED] {
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         let now = Sample::clock(false);
         let event = fixture(L, true, OPTION, now);
         assert!(filtered(&session, &event, now));
@@ -318,7 +318,7 @@ fn tap_loss_drops_the_pending_action_and_passes_subsequent_events() {
 #[test]
 fn holding_option_across_two_e_presses_sends_two_finder_only_new_window_commands() {
     for side in [0x20, 0x40] {
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         let mut now = Sample::clock(false);
         let mut posted = vec![];
         for press in 1..=2 {
@@ -358,7 +358,7 @@ fn holding_option_across_two_e_presses_sends_two_finder_only_new_window_commands
 #[test]
 fn missing_finder_never_falls_back_to_global_command_n() {
     for missing in [0, -1] {
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         let now = Sample::clock(false);
         assert!(filtered(&session, &fixture(E, true, OPTION, now), now));
         dispatch(
@@ -375,7 +375,7 @@ fn missing_finder_never_falls_back_to_global_command_n() {
 
 #[test]
 fn protection_during_finder_lookup_cancels_the_pair() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let now = Sample::clock(false);
     let protected = Cell::new(false);
     assert!(filtered(&session, &fixture(E, true, OPTION, now), now));
@@ -399,7 +399,7 @@ fn protection_during_finder_lookup_cancels_the_pair() {
 
 #[test]
 fn lock_routes_to_the_system_without_activating_finder() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let now = Sample::clock(false);
     assert!(filtered(&session, &fixture(L, true, OPTION, now), now));
     let mut edges = vec![];
@@ -420,7 +420,7 @@ fn lock_routes_to_the_system_without_activating_finder() {
 
 #[test]
 fn interrupted_request_does_not_resolve_finder_or_post_later() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     let now = Sample::clock(false);
     assert!(filtered(&session, &fixture(E, true, OPTION, now), now));
     for at in [
@@ -443,7 +443,7 @@ fn interrupted_request_does_not_resolve_finder_or_post_later() {
 
 #[test]
 fn monitor_gesture_through_quartz_filter_ignores_our_events_and_secure_input_cancels() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
     let now = Sample::clock(false);
     let filter = |code, kind, flags| {
@@ -457,13 +457,12 @@ fn monitor_gesture_through_quartz_filter_ignores_our_events_and_secure_input_can
     let synthetic = tagged_event(124, true, OPTION, spaces::TAG).unwrap();
     assert!(!unsafe { filter_shortcut(&session, DOWN, synthetic.raw(), now) }.is_null());
     let mut shortcuts = session.shortcuts.borrow_mut();
-    assert_eq!(shortcuts.selection.steps.len(), 1);
+    assert_eq!(shortcuts.selection.active.as_ref().unwrap().steps.len(), 1);
     shortcuts.observe(Sample {
         secure: true,
         ..now
     });
-    assert!(shortcuts.selection.steps.is_empty());
-    assert!(shortcuts.selection.selected.is_none());
+    assert!(shortcuts.selection.active.is_none());
 }
 
 #[test]
@@ -474,7 +473,7 @@ fn native_actions_are_consumed_once_and_never_replayed_after_sleep() {
         (1, Action::Sleep),
     ] {
         for interrupted in [false, true] {
-            let session = Session::new(State::Shortcuts);
+            let session = TapContext::new(State::Shortcuts);
             let now = Sample::clock(false);
             assert!(filtered(&session, &fixture(code, true, OPTION, now), now));
             let mut calls = Vec::new();
@@ -566,7 +565,7 @@ fn stopped_cf_run_loop_can_process_the_next_turn() {
 fn display_mode_blocks_fallback_until_left_option_up() {
     for digit in [18, 20, 29] {
         // Top row: 1 valid, 3 unresolved, 0 never maps to a display.
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
         let now = Sample::clock(false);
         let left = OPTION | 0x20;
@@ -620,7 +619,7 @@ fn display_mode_blocks_fallback_until_left_option_up() {
 
 #[test]
 fn first_held_digit_owns_selection_then_fresh_digit_can_reselect() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
     let now = Sample::clock(false);
     let left = OPTION | 0x20;
@@ -634,14 +633,13 @@ fn first_held_digit_owns_selection_then_fresh_digit_can_reselect() {
     for (code, direction) in [(38, 123), (L, 124)] {
         assert!(filter(code, DOWN));
         assert!(filter(code, UP));
-        let step = session
-            .shortcuts
-            .borrow_mut()
-            .selection
-            .steps
-            .pop_front()
-            .unwrap();
-        assert_eq!((step.target.index, step.key), (0, direction));
+        let mut input = session.shortcuts.borrow_mut();
+        let active = input.selection.active.as_mut().unwrap();
+        assert_eq!(active.target.index, 0);
+        assert_eq!(
+            active.steps.pop_front(),
+            Some(selection::Step::Arrow(direction))
+        );
     }
     assert!(filter(18, UP));
     // The other digit was passed and cannot take over without a fresh press.
@@ -653,21 +651,20 @@ fn first_held_digit_owns_selection_then_fresh_digit_can_reselect() {
     for (code, direction) in [(38, 123), (L, 124)] {
         assert!(filter(code, DOWN));
         assert!(filter(code, UP));
-        let step = session
-            .shortcuts
-            .borrow_mut()
-            .selection
-            .steps
-            .pop_front()
-            .unwrap();
-        assert_eq!((step.target.index, step.key), (1, direction));
+        let mut input = session.shortcuts.borrow_mut();
+        let active = input.selection.active.as_mut().unwrap();
+        assert_eq!(active.target.index, 1);
+        assert_eq!(
+            active.steps.pop_front(),
+            Some(selection::Step::Arrow(direction))
+        );
     }
     assert!(filter(19, UP));
 }
 
 #[test]
 fn invalid_digit_while_held_locks_only_fallback_and_both_options_cannot_escape() {
-    let session = Session::new(State::Shortcuts);
+    let session = TapContext::new(State::Shortcuts);
     session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
     let now = Sample::clock(false);
     let left = OPTION | 0x20;
@@ -700,7 +697,7 @@ fn invalid_digit_while_held_locks_only_fallback_and_both_options_cannot_escape()
 #[test]
 fn extra_modifiers_do_not_enter_display_mode() {
     for extra in [1 << 17, 1 << 18, 1 << 20, 0x40] {
-        let session = Session::new(State::Shortcuts);
+        let session = TapContext::new(State::Shortcuts);
         session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
         let now = Sample::clock(false);
         let left = OPTION | 0x20;

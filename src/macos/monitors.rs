@@ -86,10 +86,7 @@ pub fn list() -> Result<(), &'static str> {
 }
 
 unsafe extern "C" {
-    fn win_keys_prepare_badge() -> bool;
-    fn win_keys_badge_will_switch(right: bool);
     fn win_keys_layout_generation() -> u64;
-    fn win_keys_badge(display: u32, number: u32) -> bool;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,61 +127,6 @@ pub(super) fn fixture(index: usize) -> Option<Target> {
     })
 }
 
-// Main loop only. The press serial identifies the panel even after rapid reselection.
-#[derive(Default)]
-pub(super) struct Screens {
-    shown: Option<u64>,
-}
-
-impl Screens {
-    pub fn new() -> Self {
-        if !unsafe { win_keys_prepare_badge() } {
-            eprintln!("display change notifications unavailable");
-        }
-        Self::default()
-    }
-
-    pub fn will_switch(&self, step: super::selection::Step) {
-        if self.shown == Some(step.press) {
-            unsafe { win_keys_badge_will_switch(step.key == 124) };
-        }
-    }
-
-    pub fn hide(&mut self) {
-        if self.shown.take().is_some() {
-            unsafe { win_keys_badge(0, 0) };
-        }
-    }
-
-    pub fn update(&mut self, session: &super::Session) {
-        let selected = {
-            let mut state = session.shortcuts.borrow_mut();
-            let selection = &mut state.selection;
-            selection.cancel_stale(generation());
-            selection.selected.map(|target| (selection.press, target))
-        };
-        // Never hold a RefCell borrow across AppKit calls.
-        let Some((press, target)) = selected else {
-            self.hide();
-            return;
-        };
-        if self.shown == Some(press) {
-            return;
-        }
-        self.hide();
-        if unsafe { win_keys_badge(target.id, target.index as u32 + 1) } {
-            self.shown = Some(press);
-        } else {
-            session.shortcuts.borrow_mut().selection.invalidate();
-        }
-    }
-}
-
-impl Drop for Screens {
-    fn drop(&mut self) {
-        self.hide();
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;

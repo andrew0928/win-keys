@@ -16,8 +16,9 @@ use clap::{Parser, Subcommand, ValueEnum};
   Hold Option+N  Tap I to focus target, with or without switching.
                  Successful focus ends selection immediately.
 
-Either Option works for letters. Hold a letter to trigger once. Release Option or N
-to hide the indicator.
+Either Option works for letters. Hold a letter to trigger once.
+Release Option or N to end selection and cancel unsent steps.
+For I, keep holding Option+N until focus moves.
 
 Testing only: run --probe sends one F20 pair and stays in pass-through mode.
 Only one run (including --probe) per user, shared with Homebrew services.

@@ -1,0 +1,162 @@
+schema_version: 1
+kind: evidence
+id: check-18f424ee4d531368-13dd3-0
+title: Check rust-tests
+status: pass
+description: ''
+refs:
+- S-30
+- attempt-18f4240c3847de00-bc50-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:59:17.145Z
+updated_at: 2026-12-24T08:59:17.145Z
+data:
+  check_id: rust-tests
+  command:
+  - cargo
+  - test
+  - --locked
+  - --offline
+  environment: local
+  fingerprint: f78c2cc85cf254fd519e97e9f773c371eafca7a3a687896fe8414bd32463c3ec
+  finished_at: 2026-12-24T08:59:18.340Z
+  head: 737b1987632be1ad3265f34d9d1df44584d0ee20
+  producer:
+    binary_sha256: 683309411fb451cc9c1a7bdb068e415ffea89686dc4acf661efddad008f9b96c
+    cli_version: 5.0.4
+  result:
+    cancelled: false
+    code: 0
+    stderr: |2
+          Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+           Running unittests src/lib.rs (target/debug/deps/win_keys-84d9b5d9aa5acd44)
+           Running unittests src/main.rs (target/debug/deps/win_keys-90d6d5918a1ee7cd)
+           Running tests/cli.rs (target/debug/deps/cli-e5e6b0ace763b666)
+           Running tests/hotkeys.rs (target/debug/deps/hotkeys-f143cf95da69aa5b)
+           Running tests/space_release.rs (target/debug/deps/space_release-d58946e03ba45734)
+         Doc-tests win_keys
+    stdout: |2+
+
+      running 0 tests
+
+      test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+      running 58 tests
+      test macos::monitors::tests::live_selection_matches_cli ... ignored, requires a stable GUI session
+      test macos::selection::tests::aborted_selection_cannot_trigger_standalone_i_or_l ... ok
+      test macos::selection::tests::i_works_without_direction_and_finishes_until_release ... ok
+      test macos::selection::tests::another_held_digit_cannot_inherit_terminal_guard ... ok
+      test macos::selection::tests::failed_focus_can_retry_and_old_completion_cannot_close_new_selection ... ok
+      test macos::selection::tests::both_release_orders_and_reselection ... ok
+      test macos::monitors::tests::layout_changes_renumber_without_reusing_ids_as_digits ... ok
+      test macos::selection::tests::arrows_and_jl_are_equivalent_and_shift_passes ... ok
+      test macos::monitors::tests::extra_displays_have_no_shortcut ... ok
+      test macos::selection::tests::interrupted_press_does_not_poison_the_next_one ... ok
+      test macos::selection::tests::invalid_modifiers_and_unselected_arrow_pass ... ok
+      test macos::selection::tests::layout_change_cancels_and_pairs_release ... ok
+      test macos::selection::tests::only_a_fresh_digit_resolves_and_retries_without_notifications ... ok
+      test macos::selection::tests::option_first_leaves_only_the_matching_key_up_captured ... ok
+      test macos::selection::tests::stale_queued_step_cannot_cancel_new_selection ... ok
+      test macos::selection::tests::top_row_zero_passes_through_but_guards_l_and_i_while_held ... ok
+      test macos::spaces::tests::confirmation_waits_polls_once_per_interval_and_expires ... ok
+      test macos::spaces::tests::deferred_focus_requires_stability_and_has_a_bounded_fallback ... ok
+      test macos::spaces::tests::delayed_i_has_a_fresh_deadline_after_the_direction_animation ... ok
+      test macos::spaces::tests::direct_i_can_retry_without_a_direction ... ok
+      test macos::spaces::tests::either_release_revokes_queued_arrows_and_focus ... ok
+      test macos::spaces::tests::new_input_or_selection_cancels_pending_confirmation ... ok
+      test macos::spaces::tests::ordered_arrows_and_final_i_are_owned_by_one_press ... ok
+      test macos::spaces::tests::reselect_has_its_own_queue_and_rejects_old_cancellation ... ok
+      test macos::spaces::tests::topology_and_input_loss_discard_work ... ok
+      test macos::spaces::tests::repeated_focus_never_accumulates_across_presses ... ok
+      test macos::tests::disabled_tap_is_a_failure_even_without_an_event ... ok
+      test macos::tests::incomplete_or_reversed_pair_is_not_a_success ... ok
+      test instance::tests::unsafe_or_missing_paths_fail_closed_without_touching_the_target ... ok
+      test instance::tests::concurrent_first_start_has_one_owner_and_can_restart ... ok
+      test instance::tests::killed_owner_releases_lock ... ok
+      test macos::spaces::tests::retire_native_state_before_reselecting_during_positioning_or_focus ... ok
+      test macos::tests::delayed_event_or_delayed_dispatch_never_locks_later ... ok
+      test macos::tests::lock_is_a_tagged_control_command_q_pair_without_option ... ok
+      test macos::spaces::tests::tagged_control_arrows_are_balanced_without_posting ... ok
+      test macos::tests::native_chords_extra_modifiers_and_probe_mode_pass_unchanged ... ok
+      test macos::tests::normal_turns_stay_cheap_and_only_a_healthy_tap_can_resume ... ok
+      test macos::tests::holding_option_across_two_e_presses_sends_two_finder_only_new_window_commands ... ok
+      test macos::tests::first_held_digit_owns_selection_then_fresh_digit_can_reselect ... ok
+      test macos::tests::only_a_complete_ordered_pair_passes ... ok
+      test macos::tests::lock_routes_to_the_system_without_activating_finder ... ok
+      test macos::tests::invalid_digit_while_held_locks_only_fallback_and_both_options_cannot_escape ... ok
+      test macos::tests::interrupted_request_does_not_resolve_finder_or_post_later ... ok
+      test macos::tests::pass_through_even_for_tagged_events_outside_probe ... ok
+      test macos::tests::tag_pid_and_key_must_all_match ... ok
+      test macos::tests::a_silent_secure_interval_or_sleep_clears_pairs_and_prevents_replay ... ok
+      test macos::tests::missing_finder_never_falls_back_to_global_command_n ... ok
+      test macos::tests::protection_during_finder_lookup_cancels_the_pair ... ok
+      test macos::tests::native_actions_are_consumed_once_and_never_replayed_after_sleep ... ok
+      test macos::tests::extra_modifiers_do_not_enter_display_mode ... ok
+      test macos::tests::display_mode_blocks_fallback_until_left_option_up ... ok
+      test macos::tests::secure_input_passes_keys_and_cancels_in_flight_actions ... ok
+      test macos::tests::tap_loss_drops_the_pending_action_and_passes_subsequent_events ... ok
+      test macos::tests::untagged_f20_does_not_advance_the_probe ... ok
+      test macos::tests::software_events_do_not_trigger_or_end_a_physical_press ... ok
+      test macos::tests::monitor_gesture_through_quartz_filter_ignores_our_events_and_secure_input_cancels ... ok
+      test macos::tests::quartz_press_filters_both_edges_and_yields_one_deferred_action ... ok
+      test macos::tests::stopped_cf_run_loop_can_process_the_next_turn ... ok
+
+      test result: ok. 57 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+      running 8 tests
+      test version_matches_the_package ... ok
+      test permission_guide_separates_formula_trust_from_system_consent ... ok
+      test usage_describes_the_opt_in_probe ... ok
+      test rejects_extra_arguments_without_starting_the_service ... ok
+      test invalid_skills_never_run_commands ... ok
+      test doctor_only_reports_this_process ... ok
+      test guides_are_embedded_and_indexed ... ok
+      test one_topic_covers_setup_verification_and_recovery ... ok
+
+      test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+
+      running 10 tests
+      test a_fresh_press_after_reset_does_not_require_a_missing_key_up ... ok
+      test either_option_triggers_once_even_if_option_is_released_first ... ok
+      test number_arrow_and_native_shortcuts_pass_even_during_a_captured_press ... ok
+      test late_option_does_not_capture_a_passed_press ... ok
+      test overlapping_shortcuts_keep_independent_release_pairs ... ok
+      test releasing_the_letter_rearms_it_while_option_stays_down ... ok
+      test reset_forgets_both_keys_and_orphan_events_pass ... ok
+      test synthetic_events_neither_trigger_nor_release_physical_keys ... ok
+      test only_option_matches_across_keyboard_flag_combinations ... ok
+      test all_other_virtual_keys_pass_with_option ... ok
+
+      test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+      running 4 tests
+      test badge_geometry_and_session_lifetime ... ignored, requires a stable GUI session, uses transparent nonactivating panels
+      test space_indicator_rejects_stale_and_intermediate_rows ... ok
+      Space release focus guards passed
+      test release_never_raises_a_sibling_on_the_switched_display ... ok
+      test original_display_space_identity_gates_restoration ... ok
+
+      test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+
+      running 0 tests
+
+      test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    timed_out: false
+    truncated: false
+  started_at: 2026-12-24T08:59:17.145Z

@@ -1,15 +1,15 @@
-change: C-23
+change: C-31
 evidence:
-- delivery: delivery-18f383f71cf3e2d0-8f7b-0
+- delivery: delivery-18f4256ae01eab90-3c0-0
   environment: local/CI only; release evidence is separate
-  implementation_head: 941ca400df8ac90587035a3f8a90bafc3d66227e
-  integration_fingerprint: 5eeb0cbe4bcdfc61e3fe029590d502badb4e7e375705039d19a76b77e1d549dd
-  integration_head: 941ca400df8ac90587035a3f8a90bafc3d66227e
+  implementation_head: f07e608ce0d8c5e89b9c97ea48ce35efa068c5a4
+  integration_fingerprint: b1f881a7ed03b56d01ecc45c63537ddc734b39bd60c83e68ec59731574101a88
+  integration_head: f07e608ce0d8c5e89b9c97ea48ce35efa068c5a4
   producer:
     binary_sha256: 683309411fb451cc9c1a7bdb068e415ffea89686dc4acf661efddad008f9b96c
     cli_version: 5.0.4
-  story: S-24
+  story: S-30
   verification_evidence:
-  - check-18f383f6c84d5a90-8dde-0
-  verification_fingerprint: 5eeb0cbe4bcdfc61e3fe029590d502badb4e7e375705039d19a76b77e1d549dd
-spec_digest: 87d2d6ef503fc46af94ec70605b5c268a45e21944a70416a0467fd447e31339b
+  - check-18f42567af309b40-185c1-0
+  verification_fingerprint: b1f881a7ed03b56d01ecc45c63537ddc734b39bd60c83e68ec59731574101a88
+spec_digest: 8c35b270cd85e0558ed11e1c662d3bd1068153b0a30dea1d2943908e0002565a

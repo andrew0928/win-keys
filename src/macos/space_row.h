@@ -1,5 +1,6 @@
+#pragma once
 #import <AppKit/AppKit.h>
-#include <dlfcn.h>
+#import "display_api.h"
 
 // Unknown layouts have no neighbors. Never infer a move from posted keys.
 typedef struct { NSUInteger left, right; } SpaceRow;
@@ -73,22 +74,12 @@ static SpaceRow parseRow(id snapshot, NSString *uuid) {
     return (SpaceRow){index, spaces.count - index - 1};
 }
 
-static SpaceRow readRow(CGDirectDisplayID display) {
-    static int (*connection)(void);
-    static CFArrayRef (*copySpaces)(int);
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        void *handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
-        if (handle) {
-            connection = dlsym(handle, "SLSMainConnectionID");
-            copySpaces = dlsym(handle, "SLSCopyManagedDisplaySpaces");
-        }
-    });
-    if (!connection || !copySpaces) return (SpaceRow){0,0};
+static inline SpaceRow readRow(CGDirectDisplayID display) {
+    if (!displayAPI.connection || !displayAPI.copySpaces) return (SpaceRow){0,0};
     CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
     if (!uuid) return (SpaceRow){0,0};
     NSString *name = CFBridgingRelease(CFUUIDCreateString(NULL, uuid));
     CFRelease(uuid);
-    int cid = connection();
-    return cid ? parseRow(CFBridgingRelease(copySpaces(cid)), name) : (SpaceRow){0,0};
+    int cid = displayAPI.connection();
+    return cid ? parseRow(CFBridgingRelease(displayAPI.copySpaces(cid)), name) : (SpaceRow){0,0};
 }

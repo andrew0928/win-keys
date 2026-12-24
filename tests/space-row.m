@@ -1,3 +1,4 @@
+#import "../src/macos/display_session.m"
 #import "../src/macos/space_row.h"
 #include <assert.h>
 
@@ -61,10 +62,12 @@ int main(int argc, char **argv) {
             assert(!row.left && !row.right);
         }
         if (argc == 2 && !strcmp(argv[1], "--live")) {
+            prepareDisplayAPI();
             for (NSScreen *s in NSScreen.screens) {
                 SpaceRow row = readRow([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue]);
                 printf("left=%lu right=%lu\n", row.left, row.right);
             }
+            releaseDisplayAPI();
         }
     }
 }

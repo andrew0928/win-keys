@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f4240c147332e0-bb83-0
+title: Records updated
+status: recorded
+description: Andrew 確認隔離設計，要求獨立分支實作並完成後合併。
+refs:
+- C-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:43:05.528Z
+updated_at: 2026-12-24T08:43:05.528Z
+data:
+  recorded_at: 2026-12-24T08:43:05.528Z
+  revisions:
+    C-31: 137a004b4f293ee3bd3e1ced4487307122be8f8cf328943bc4219b182ee501d2
+  transitions:
+  - after_revision: 137a004b4f293ee3bd3e1ced4487307122be8f8cf328943bc4219b182ee501d2
+    before_revision: 72f7e0099c886aa90c5a5aaa2114d46029e3e459fb485c6d2a829d9ab87b45fa
+    from: pending
+    id: C-31
+    kind: change
+    to: accepted

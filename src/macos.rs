@@ -127,12 +127,12 @@ enum State {
     OutOfOrder,
 }
 
-struct Session {
+struct TapContext {
     state: Cell<State>,
     shortcuts: RefCell<Shortcuts>,
 }
 
-impl Session {
+impl TapContext {
     fn new(state: State) -> Self {
         Self {
             state: Cell::new(state),
@@ -161,11 +161,11 @@ fn is_probe(field: impl Fn(u32) -> i64) -> bool {
         && field(KEYCODE) == i64::from(F20)
 }
 
-// Called serially on the run loop that owns the Session. Its source is removed
-// and the port invalidated before the Session leaves scope. Borrowed events
+// Called serially on the run loop that owns the TapContext. Its source is removed
+// and the port invalidated before the TapContext leaves scope. Borrowed events
 // belong to CoreGraphics. No action, wait or logging in this callback.
 unsafe extern "C" fn handle(_: Ref, kind: u32, event: Ref, context: Ref) -> Ref {
-    let session = unsafe { &*context.cast::<Session>() };
+    let session = unsafe { &*context.cast::<TapContext>() };
     let state = &session.state;
     if matches!(kind, TIMEOUT | USER_DISABLED) {
         state.set(State::Disabled);
@@ -191,7 +191,7 @@ unsafe extern "C" fn handle(_: Ref, kind: u32, event: Ref, context: Ref) -> Ref 
 }
 
 // The event is a non-null borrowed CGEvent for the duration of this call.
-unsafe fn filter_shortcut(session: &Session, kind: u32, event: Ref, now: Sample) -> Ref {
+unsafe fn filter_shortcut(session: &TapContext, kind: u32, event: Ref, now: Sample) -> Ref {
     if now.secure {
         session.shortcuts.borrow_mut().reset(now);
         return event;
@@ -255,7 +255,7 @@ enum Target {
 }
 
 fn dispatch(
-    session: &Session,
+    session: &TapContext,
     native: impl FnOnce(Action),
     now: impl Fn() -> Sample,
     resolve_finder: impl FnOnce() -> i32,
@@ -325,10 +325,9 @@ fn check_shortcut_turn(
     }
 }
 
-fn serve_shortcuts(tap: &Owned, session: &Session) -> Result<(), &'static str> {
+fn serve_shortcuts(tap: &Owned, session: &TapContext) -> Result<(), &'static str> {
     const POLL: Duration = Duration::from_millis(250);
-    let mut screens = monitors::Screens::new();
-    let mut switcher = spaces::Switcher::default();
+    let displays = spaces::DisplayService::start(session);
     let mut last_check = Instant::now();
     let mut last_sample = Instant::now();
     let healthy = || unsafe { CGEventTapIsEnabled(tap.raw()) && access() == (true, true) };
@@ -337,17 +336,8 @@ fn serve_shortcuts(tap: &Owned, session: &Session) -> Result<(), &'static str> {
     loop {
         // Return after handling one source. A trigger is consumed on this
         // turn, after Quartz receives the callback's filtering decision.
-        let requested = || {
-            let state = session.shortcuts.borrow();
-            state.selection.selected.is_some() || !state.selection.steps.is_empty()
-        };
-        let timeout = if !switcher.active() && requested() {
-            0.0
-        } else if switcher.active() {
-            0.01
-        } else {
-            POLL.as_secs_f64()
-        };
+        let requested = || session.shortcuts.borrow().selection.active.is_some();
+        let timeout = displays.timeout(POLL);
         let result = unsafe { win_keys_shortcut_turn(timeout) };
         if let Err(error) = check_shortcut_turn(session.state.get(), result, healthy) {
             eprintln!("pid={} run_loop_result={result}", std::process::id());
@@ -362,13 +352,12 @@ fn serve_shortcuts(tap: &Owned, session: &Session) -> Result<(), &'static str> {
         }
         // Other run-loop sources can keep firing even when no key events
         // arrive. Do not rely on a timeout alone to notice Secure Input.
-        if result == RUN_STOPPED || switcher.active() || last_sample.elapsed() >= POLL {
+        if result == RUN_STOPPED || requested() || last_sample.elapsed() >= POLL {
             session.shortcuts.borrow_mut().observe(Sample::now());
             last_sample = Instant::now();
         }
-        screens.update(session);
         let pending = session.shortcuts.borrow().pending_action();
-        let starting = !switcher.active() && requested();
+        let starting = displays.starting();
         if starting || pending.is_some() || last_check.elapsed() >= Duration::from_secs(2) {
             if !healthy() {
                 return Err(
@@ -377,7 +366,7 @@ fn serve_shortcuts(tap: &Owned, session: &Session) -> Result<(), &'static str> {
             }
             last_check = Instant::now();
         }
-        switcher.tick(session, &mut screens)?;
+        displays.tick()?;
         dispatch(
             session,
             system::perform,
@@ -393,7 +382,7 @@ fn serve_shortcuts(tap: &Owned, session: &Session) -> Result<(), &'static str> {
     }
 }
 
-fn serve(tap: &Owned, session: &Session) -> Result<(), &'static str> {
+fn serve(tap: &Owned, session: &TapContext) -> Result<(), &'static str> {
     let state = &session.state;
     if !unsafe { CGEventTapIsEnabled(tap.raw()) } {
         return Err("session tap disabled at startup");
@@ -434,7 +423,7 @@ fn serve(tap: &Owned, session: &Session) -> Result<(), &'static str> {
 }
 
 pub fn run(probe: bool) -> Result<(), &'static str> {
-    let session = Session::new(if probe {
+    let session = TapContext::new(if probe {
         State::PassThrough
     } else {
         State::Shortcuts

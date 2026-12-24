@@ -1,7 +1,8 @@
+#pragma once
 // S-11: read only the active menu-bar display and its current Space.
 // Compare the same display UUID at both ends, even after the task moves focus.
 #import <AppKit/AppKit.h>
-#include <dlfcn.h>
+#import "display_api.h"
 
 static NSString *displayUUID(CGDirectDisplayID display) {
     CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
@@ -28,23 +29,12 @@ static uint64_t currentID(id snapshot, NSString *name) {
 }
 
 static uint64_t inspectSpace(NSString *__strong *name) {
-    static int (*connection)(void);
-    static CFArrayRef (*copySpaces)(int);
-    static CFStringRef (*copyActive)(int);
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        void *handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
-        if (!handle) return;
-        connection = dlsym(handle, "SLSMainConnectionID");
-        copySpaces = dlsym(handle, "SLSCopyManagedDisplaySpaces");
-        copyActive = dlsym(handle, "SLSCopyActiveMenuBarDisplayIdentifier");
-    });
-    if (!connection || !copySpaces || !copyActive) return 0;
-    int cid = connection();
+    if (!displayAPI.connection || !displayAPI.copySpaces || !displayAPI.copyActive) return 0;
+    int cid = displayAPI.connection();
     if (!cid) return 0;
-    if (!*name) *name = CFBridgingRelease(copyActive(cid));
+    if (!*name) *name = CFBridgingRelease(displayAPI.copyActive(cid));
     if (![*name isKindOfClass:NSString.class]) return 0;
-    return currentID(CFBridgingRelease(copySpaces(cid)), *name);
+    return currentID(CFBridgingRelease(displayAPI.copySpaces(cid)), *name);
 }
 
 static bool sameSpace(uint64_t initial, uint64_t final) {
