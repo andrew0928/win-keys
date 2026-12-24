@@ -1,0 +1,28 @@
+schema_version: 1
+kind: change
+id: C-30
+title: 主鍵盤 0 納入螢幕選取的 L／I 防誤觸
+status: accepted
+description: PR
+refs:
+- S-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:09:21.525Z
+updated_at: 2026-12-24T08:09:21.727Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: Codex
+  specs:
+  - baseline: 409336b14d2c11784f7bf451f860cd1cc0b603f2ef42863131355eef44c69826
+    capability: target-spaces
+    path: .project-ledger/changes/C-30/specs/target-spaces/spec.md

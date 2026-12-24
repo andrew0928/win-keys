@@ -1,0 +1,29 @@
+schema_version: 1
+kind: story
+id: S-29
+title: 防止左 Option 加主鍵盤 0 後誤鎖或開啟設定
+status: pending
+description: 延續 PR
+refs:
+- S-27
+paths:
+- src/macos
+- guides
+- README.md
+- docs/requirements.md
+- Cargo.toml
+- Cargo.lock
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-30
+changes: []
+owner: null
+required_checks:
+- rust-tests
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:09:21.839Z
+updated_at: 2026-12-24T08:09:21.839Z
+data: {}

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f42234e0840230-12b0c-0
+title: Records updated
+status: recorded
+description: 'Andrew 要求合併 PR #1 並補上主鍵盤 0 的防誤觸測試'
+refs:
+- C-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:09:21.728Z
+updated_at: 2026-12-24T08:09:21.728Z
+data:
+  recorded_at: 2026-12-24T08:09:21.728Z
+  revisions:
+    C-30: 0fec30391fab92b9d4c7b644b77b265c4840fde65d7d7c132fe6905d2c0c4877
+  transitions:
+  - after_revision: 0fec30391fab92b9d4c7b644b77b265c4840fde65d7d7c132fe6905d2c0c4877
+    before_revision: fe280684a95988c86c5c47a09e817e484dab64f623c5dcf76450363b10cf6c6e
+    from: draft
+    id: C-30
+    kind: change
+    to: accepted
