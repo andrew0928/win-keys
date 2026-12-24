@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use win_keys::hotkeys::{KeyEvent, Kind};
 
 const DIGITS: [u16; 9] = [18, 19, 20, 21, 23, 22, 26, 28, 25];
+const TOP_ROW_ZERO: u16 = 29;
 const LEFT_OPTION: u16 = 58;
 const OPTION: u64 = 1 << 19;
 const LEFT: u64 = 0x20;
@@ -86,6 +87,13 @@ impl Selection {
             return false;
         }
         let index = match key.keycode {
+            TOP_ROW_ZERO => {
+                // Guard L/I like an unavailable display, but never claim 0 or resolve it.
+                if key.kind == Kind::Down && self.left && flags & (OPTION | EXTRA) == OPTION {
+                    self.display_attempted = true;
+                }
+                return false;
+            }
             123 => 9,
             124 => 10,
             38 => 11, // J
@@ -209,6 +217,22 @@ mod tests {
         let mut s = Selection::default();
         assert!(!s.filter(event(58, FlagsChanged, OPTION | LEFT)));
         s
+    }
+    #[test]
+    fn top_row_zero_passes_through_but_guards_l_and_i_while_held() {
+        let mut s = held();
+        for kind in [Down, Repeat] {
+            assert!(!s.filter_with(event(29, kind, OPTION), |_| panic!("0 has no display")));
+        }
+        for code in [37, 34] {
+            assert!(s.filter(event(code, Down, OPTION)));
+            assert!(s.filter(event(code, Up, OPTION)));
+        }
+        assert!(s.selected.is_none());
+        assert!(s.steps.is_empty());
+        assert!(!s.filter(event(29, Up, OPTION)));
+        assert!(s.filter(event(18, Down, OPTION)));
+        assert_eq!(s.selected.unwrap().index, 0);
     }
     #[test]
     fn both_release_orders_and_reselection() {

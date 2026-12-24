@@ -564,8 +564,8 @@ fn stopped_cf_run_loop_can_process_the_next_turn() {
 // Use the actual callback and unposted Quartz events, not system actions.
 #[test]
 fn display_mode_blocks_fallback_until_left_option_up() {
-    for digit in [18, 20] {
-        // fixture: 1 valid, 3 unresolved
+    for digit in [18, 20, 29] {
+        // Top row: 1 valid, 3 unresolved, 0 never maps to a display.
         let session = Session::new(State::Shortcuts);
         session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
         let now = Sample::clock(false);
@@ -711,6 +711,8 @@ fn extra_modifiers_do_not_enter_display_mode() {
         assert!(!filter(58, FLAGS_CHANGED, left));
         assert!(!filter(18, DOWN, left | extra));
         assert!(!filter(18, UP, left | extra));
+        assert!(!filter(29, DOWN, left | extra));
+        assert!(!filter(29, UP, left | extra));
         assert!(filter(34, DOWN, left));
         assert_eq!(
             session.shortcuts.borrow_mut().take(now),

@@ -89,7 +89,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "win-keys"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "clap",
 ]
