@@ -21,6 +21,8 @@ fn usage_describes_the_opt_in_probe() {
             "Option+S",
             "Option+I",
             "Option+A",
+            "Left/Right or J/L",
+            "Tap I to focus target, with or without switching",
             "lock",
             "--probe",
             "F20",
@@ -31,6 +33,8 @@ fn usage_describes_the_opt_in_probe() {
         ] {
             assert!(message.contains(word), "{word}");
         }
+        assert!(!message.contains("focus-mode"));
+        assert!(!message.contains("Add Shift"));
         let probe = message
             .lines()
             .find(|line| line.contains("--probe"))
@@ -56,6 +60,7 @@ fn rejects_extra_arguments_without_starting_the_service() {
         &["doctor", "--probe"],
         &["monitors", "--probe"],
         &["--probe"],
+        &["focus-mode", "follow"],
     ] {
         let out = cli(args);
         assert_eq!(out.status.code(), Some(2));

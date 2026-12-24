@@ -28,6 +28,8 @@ fn check(name: &str) {
             "AppKit",
             "-framework",
             "ApplicationServices",
+            "-framework",
+            "Carbon",
             &format!("tests/{name}.m"),
             "-o",
         ])

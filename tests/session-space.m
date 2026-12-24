@@ -67,7 +67,7 @@ static void selectCase(unsigned selected, CGFloat x, bool shouldWarp, bool chang
     assert(win_keys_step_safe());
     expectedPoint = saved;
     if (changedSpace) atRelease = 3;
-    win_keys_end_step(true,false);
+    win_keys_end_step(true,false,false);
     assert(warps == (unsigned)shouldWarp * (changedSpace ? 1 : 2));
     assert(changedSpace || CGPointEqualToPoint(location, saved));
 }
@@ -84,7 +84,7 @@ static void releaseCase(bool local, uint64_t final, bool moved, unsigned expecte
     location = moved ? CGPointMake(23,24) : target;
     atRelease = final;
     warps = 0;
-    win_keys_end_step(true, true);
+    win_keys_end_step(true, true,false);
     assert(warps == expected);
     assert(!destination && !sourceSpace && !sourceDisplay);
     assert(!original && !windowID && !focusedWindow);

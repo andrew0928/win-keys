@@ -35,6 +35,33 @@ static AXError getAttribute(AXUIElementRef element, CFStringRef key, CFTypeRef *
 
 int main(void) {
     @autoreleasepool {
+        destinationBounds = CGRectMake(0,0,1000,800);
+        CGRect frame;
+        NSMutableDictionary *candidate = [@{@"kCGWindowIsOnscreen":@YES,
+            @"kCGWindowNumber":@42, @"kCGWindowLayer":@0,
+            @"kCGWindowOwnerPID":@123, @"kCGWindowAlpha":@1,
+            @"kCGWindowBounds":CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(10,20,500,500)))} mutableCopy];
+        assert(eligibleWindow(candidate, &frame));
+        assert(focusIdentityMatches(42,42,false));
+        assert(!focusIdentityMatches(43,42,true));
+        assert(focusIdentityMatches(0,42,true));
+        assert(!focusIdentityMatches(0,42,false));
+        assert(nearFrame(CGRectMake(10,20,500,500), CGRectMake(10.5,19.5,500.5,499.5)));
+        assert(!nearFrame(CGRectMake(10,20,500,500), CGRectMake(12,20,500,500)));
+        candidate[@"kCGWindowBounds"] = CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(10,20,1,1)));
+        assert(!eligibleWindow(candidate, &frame));
+        candidate[@"kCGWindowBounds"] = CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(10,20,500,500)));
+        candidate[@"kCGWindowLayer"] = @3;
+        assert(!eligibleWindow(candidate, &frame));
+        candidate[@"kCGWindowLayer"] = @0;
+        candidate[@"kCGWindowIsOnscreen"] = @NO;
+        assert(!eligibleWindow(candidate, &frame));
+        candidate[@"kCGWindowIsOnscreen"] = @YES;
+        candidate[@"kCGWindowAlpha"] = @0;
+        assert(!eligibleWindow(candidate, &frame));
+        candidate[@"kCGWindowAlpha"] = @1;
+        candidate[@"kCGWindowBounds"] = CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(950,20,500,500)));
+        assert(!eligibleWindow(candidate, &frame));
         original = (id)[FakeApp new];
         windowID = @42;
         destinationBounds = CGRectMake(0,0,1000,800);

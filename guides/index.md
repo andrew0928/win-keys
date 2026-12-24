@@ -4,7 +4,7 @@
 
 - `win-keys --skill accessibility`　首次授權、升級後修復、啟動、實測與下一步。
 - `win-keys --skill hotkeys`　查詢快捷鍵、觸發時機和原生按鍵衝突。
-- `win-keys --skill spaces`　依本機螢幕編號預覽和切換桌面。
+- `win-keys --skill spaces`　依本機螢幕編號預覽、切換桌面及轉移焦點。
 - `win-keys --skill service`　日常啟停、升級與移除。
 - `win-keys --skill author`　作者、部落格、Facebook 與專案。
 

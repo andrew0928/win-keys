@@ -560,3 +560,162 @@ fn stopped_cf_run_loop_can_process_the_next_turn() {
         assert_eq!(second, RUN_TIMED_OUT);
     }
 }
+
+// Use the actual callback and unposted Quartz events, not system actions.
+#[test]
+fn display_mode_blocks_fallback_until_left_option_up() {
+    for digit in [18, 20] {
+        // fixture: 1 valid, 3 unresolved
+        let session = Session::new(State::Shortcuts);
+        session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
+        let now = Sample::clock(false);
+        let left = OPTION | 0x20;
+        let filter = |code, kind, flags, repeat| {
+            let event = fixture(code, kind != UP, flags, now);
+            if repeat {
+                unsafe { CGEventSetIntegerValueField(event.raw(), AUTOREPEAT, 1) };
+            }
+            unsafe { filter_shortcut(&session, kind, event.raw(), now).is_null() }
+        };
+        assert!(!filter(58, FLAGS_CHANGED, left, false));
+        assert_eq!(filter(digit, DOWN, left, false), digit == 18);
+        assert_eq!(filter(digit, UP, left, false), digit == 18);
+        for code in [L, 34] {
+            assert!(filter(code, DOWN, left, false));
+            assert!(filter(code, DOWN, left, true));
+            assert!(filter(code, UP, left, false));
+            assert!(session.shortcuts.borrow().pending_action().is_none());
+        }
+        // Only L/I are protected. These native hotkeys still route as before.
+        for (code, action) in [
+            (E, Action::OpenFinder),
+            (0, Action::AppleMenu),
+            (1, Action::Sleep),
+        ] {
+            assert!(filter(code, DOWN, left, false));
+            assert_eq!(session.shortcuts.borrow_mut().take(now), Some(action));
+            assert!(filter(code, UP, left, false));
+        }
+        assert!(!filter(38, DOWN, left, false));
+        assert!(!filter(38, UP, left, false));
+        assert!(!filter(123, DOWN, left, false));
+        assert!(!filter(123, UP, left, false));
+        assert!(!filter(58, FLAGS_CHANGED, 0, false));
+        for side in [0x20, 0x40] {
+            let flags = OPTION | side;
+            if side == 0x20 {
+                assert!(!filter(58, FLAGS_CHANGED, flags, false));
+            }
+            for (code, action) in [(L, Action::LockScreen), (34, Action::Settings)] {
+                assert!(filter(code, DOWN, flags, false));
+                assert_eq!(session.shortcuts.borrow_mut().take(now), Some(action));
+                assert!(filter(code, UP, flags, false));
+            }
+            if side == 0x20 {
+                assert!(!filter(58, FLAGS_CHANGED, 0, false));
+            }
+        }
+    }
+}
+
+#[test]
+fn first_held_digit_owns_selection_then_fresh_digit_can_reselect() {
+    let session = Session::new(State::Shortcuts);
+    session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
+    let now = Sample::clock(false);
+    let left = OPTION | 0x20;
+    let filter = |code, kind| {
+        let event = fixture(code, kind != UP, left, now);
+        unsafe { filter_shortcut(&session, kind, event.raw(), now).is_null() }
+    };
+    assert!(!filter(58, FLAGS_CHANGED));
+    assert!(filter(18, DOWN));
+    assert!(!filter(19, DOWN));
+    for (code, direction) in [(38, 123), (L, 124)] {
+        assert!(filter(code, DOWN));
+        assert!(filter(code, UP));
+        let step = session
+            .shortcuts
+            .borrow_mut()
+            .selection
+            .steps
+            .pop_front()
+            .unwrap();
+        assert_eq!((step.target.index, step.key), (0, direction));
+    }
+    assert!(filter(18, UP));
+    // The other digit was passed and cannot take over without a fresh press.
+    assert!(!filter(19, UP));
+    assert!(filter(L, DOWN));
+    assert!(filter(L, UP));
+    assert!(session.shortcuts.borrow().pending_action().is_none());
+    assert!(filter(19, DOWN));
+    for (code, direction) in [(38, 123), (L, 124)] {
+        assert!(filter(code, DOWN));
+        assert!(filter(code, UP));
+        let step = session
+            .shortcuts
+            .borrow_mut()
+            .selection
+            .steps
+            .pop_front()
+            .unwrap();
+        assert_eq!((step.target.index, step.key), (1, direction));
+    }
+    assert!(filter(19, UP));
+}
+
+#[test]
+fn invalid_digit_while_held_locks_only_fallback_and_both_options_cannot_escape() {
+    let session = Session::new(State::Shortcuts);
+    session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
+    let now = Sample::clock(false);
+    let left = OPTION | 0x20;
+    let both = left | 0x40;
+    let filter = |code, kind, flags| {
+        let event = fixture(code, kind != UP, flags, now);
+        unsafe { filter_shortcut(&session, kind, event.raw(), now).is_null() }
+    };
+    assert!(!filter(58, FLAGS_CHANGED, left));
+    assert!(!filter(20, DOWN, left)); // unavailable display; digit passes
+    for flags in [left, both] {
+        for code in [L, 34] {
+            assert!(filter(code, DOWN, flags));
+            assert!(filter(code, UP, flags));
+            assert!(session.shortcuts.borrow().pending_action().is_none());
+        }
+    }
+    assert!(!filter(20, UP, both));
+    // Releasing left Option with right Option still held ends display mode.
+    let right = OPTION | 0x40;
+    assert!(!filter(58, FLAGS_CHANGED, right));
+    assert!(filter(L, DOWN, right));
+    assert_eq!(
+        session.shortcuts.borrow_mut().take(now),
+        Some(Action::LockScreen)
+    );
+    assert!(filter(L, UP, right));
+}
+
+#[test]
+fn extra_modifiers_do_not_enter_display_mode() {
+    for extra in [1 << 17, 1 << 18, 1 << 20, 0x40] {
+        let session = Session::new(State::Shortcuts);
+        session.shortcuts.borrow_mut().resolve = super::monitors::fixture;
+        let now = Sample::clock(false);
+        let left = OPTION | 0x20;
+        let filter = |code, kind, flags| {
+            let event = fixture(code, kind != UP, flags, now);
+            unsafe { filter_shortcut(&session, kind, event.raw(), now).is_null() }
+        };
+        assert!(!filter(58, FLAGS_CHANGED, left));
+        assert!(!filter(18, DOWN, left | extra));
+        assert!(!filter(18, UP, left | extra));
+        assert!(filter(34, DOWN, left));
+        assert_eq!(
+            session.shortcuts.borrow_mut().take(now),
+            Some(Action::Settings)
+        );
+        assert!(filter(34, UP, left));
+    }
+}

@@ -12,7 +12,9 @@ use clap::{Parser, Subcommand, ValueEnum};
   Option+A       Open the Apple menu
   Option+L       Request screen lock
   Option+S       Put the whole Mac to sleep
-  Left Option+N  Show monitor N and adjacent Spaces. Hold and tap Left/Right to switch.
+  Left Option+N  Show monitor N and adjacent Spaces. Hold and tap Left/Right or J/L to switch.
+  Hold Option+N  Tap I to focus target, with or without switching.
+                 Successful focus ends selection immediately.
 
 Either Option works for letters. Hold a letter to trigger once. Release Option or N
 to hide the indicator.
