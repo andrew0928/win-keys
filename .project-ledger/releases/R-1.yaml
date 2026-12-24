@@ -1,0 +1,41 @@
+schema_version: 1
+kind: release
+id: R-1
+title: win-keys v0.3.9
+status: pending
+description: S-30 螢幕選取隔離及釋放。已發布 Apple Silicon 安裝包及 Homebrew Formula，並從正式來源完成升級回測。
+refs:
+- S-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T09:18:22.632Z
+updated_at: 2026-12-24T09:19:29.256Z
+data:
+  artifact: win-keys-v0.3.9-macos-arm64.tar.gz
+  binary_sha256: 8ed2134f89799f14152ea2591e66e0626520a8c95eccd24c2c661f84c6633800
+  checks_summary:
+  - macOS 27.3 arm64, SDK 27.3, Apple Clang 21.0.0, Rust 1.93.1, Python 3.9.6
+  - cargo fmt、Clippy、debug 和 release 各 78 項通過。兩項額外圖形測試及雙螢幕實機驗收見 S-30。
+  - 兩次乾淨建置一致，匿名下載兩份公開附件與本機比對，SHA-256 和 ad hoc 簽章驗證通過。
+  - 獨立 Homebrew 7.0.21 環境使用正式 tap 從 0.3.8 升至 0.3.9，style、audit、test 通過，安裝的執行檔及授權聲明一致。
+  - 正式安裝檔未授權，未替換目前服務。合蓋喚醒及 Sidecar 未在此次發布重測。
+  distribution_status: published
+  environment: production
+  published_at: 2026-12-24T09:16:10Z
+  revision: 303d52e4fa05421a7cafd14324c9d9488f568212
+  run_id: github-release-495877445
+  sha256: 7bc7eea2d35e0b1c48683b100de1dccce94da26ab17f6fcf3680b3b29f99a153
+  tag: v0.3.9
+  tap_commit: https://github.com/andrew0928/homebrew-tools/commit/de5ce968bc0abada47cdd7d16057cbe5d222af38
+  url: https://github.com/andrew0928/win-keys/releases/tag/v0.3.9
+  verification_scope: GitHub Latest 與 Homebrew 正式來源已回讀，安裝升級在隔離的本機執行。AEP 只配置 local rust-tests，未配置正式環境 gate，未執行 AEP 環境晉級。
+  version: 0.3.9

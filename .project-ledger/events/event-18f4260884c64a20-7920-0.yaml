@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f4260884c64a20-7920-0
+title: Records updated
+status: recorded
+description: 核對 GitHub 最新公開發行及 Homebrew 的正式升級，保留本機驗證與 AEP 環境晉級的區別。
+refs:
+- R-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T09:19:29.256Z
+updated_at: 2026-12-24T09:19:29.256Z
+data:
+  recorded_at: 2026-12-24T09:19:29.256Z
+  revisions:
+    R-1: afbe986e2f8706cc5075c8dc88fd1f0fa64dde7751efac2aeb8bd293f148771c
+  transitions:
+  - after_revision: afbe986e2f8706cc5075c8dc88fd1f0fa64dde7751efac2aeb8bd293f148771c
+    before_revision: a723f266d0421b482a244204c5ae97d84b44b493abd538fdff6d5361ae84aa55
+    from: pending
+    id: R-1
+    kind: release
+    to: pending
