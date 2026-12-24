@@ -3,30 +3,15 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 
-// One excursion at a time on the main loop. Do not read window titles or field values.
-static NSRunningApplication *original;
-static NSNumber *windowID;
-static AXUIElementRef focusedWindow;
-static CGPoint origin, target;
-static CGDirectDisplayID destination;
-static CGRect destinationBounds;
-static NSString *sourceDisplay, *destinationDisplay;
-static uint64_t sourceSpace;
-static bool localSelection, didWarp;
-static CGRect sourceBounds;
-static AXUIElementRef pendingFocusWindow;
-static CGWindowID pendingFocusID;
-static pid_t pendingFocusPID;
-static uint64_t pendingFocusSpace;
-static bool pendingFocusDirect;
+#import "display_session.h"
 
-void win_keys_cancel_focus(void) {
-    if (pendingFocusWindow) CFRelease(pendingFocusWindow);
-    pendingFocusWindow = NULL;
-    pendingFocusID = 0;
-    pendingFocusPID = 0;
-    pendingFocusSpace = 0;
-    pendingFocusDirect = false;
+void win_keys_cancel_focus(WKDisplaySession *s) {
+    if (s->pendingFocusWindow) CFRelease(s->pendingFocusWindow);
+    s->pendingFocusWindow = NULL;
+    s->pendingFocusID = 0;
+    s->pendingFocusPID = 0;
+    s->pendingFocusSpace = 0;
+    s->pendingFocusDirect = false;
 }
 
 static CGPoint pointer(void) {
@@ -61,96 +46,97 @@ static bool windowValue(AXUIElementRef element, CFStringRef key, AXValueType typ
     return ok;
 }
 
-static bool originalVisible(void) {
-    if (!windowID || !focusedWindow || original.terminated || original.hidden) return false;
+static bool originalVisible(WKDisplaySession *s) {
+    if (!s->windowID || !s->focusedWindow || s->original.terminated || s->original.hidden) return false;
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
-        kCGWindowListOptionIncludingWindow, windowID.unsignedIntValue));
+        kCGWindowListOptionIncludingWindow, s->windowID.unsignedIntValue));
     NSDictionary *info = windows.firstObject;
     NSDictionary *bounds = info[@"kCGWindowBounds"];
     CGRect frame;
     if (![info[@"kCGWindowIsOnscreen"] boolValue] ||
-        ![windowID isEqual:info[@"kCGWindowNumber"]] ||
-        [info[@"kCGWindowOwnerPID"] intValue] != original.processIdentifier ||
+        ![s->windowID isEqual:info[@"kCGWindowNumber"]] ||
+        [info[@"kCGWindowOwnerPID"] intValue] != s->original.processIdentifier ||
         ![bounds isKindOfClass:NSDictionary.class] ||
         !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, &frame) ||
         CGRectIsEmpty(frame) ||
-        (sourceSpace && !CGRectIntersectsRect(frame, sourceBounds)) ||
-        (!localSelection && CGRectIntersectsRect(frame, destinationBounds))) return false;
+        (s->sourceSpace && !CGRectIntersectsRect(frame, s->sourceBounds)) ||
+        (!s->localSelection && CGRectIntersectsRect(frame, s->destinationBounds))) return false;
 
     // The first Quartz window for a PID need not be its focused AX window.
     // Never use a sibling on another display to justify raising a hidden window.
     CGRect focusedFrame;
-    return windowValue(focusedWindow, kAXPositionAttribute, kAXValueCGPointType, &focusedFrame.origin) &&
-        windowValue(focusedWindow, kAXSizeAttribute, kAXValueCGSizeType, &focusedFrame.size) &&
+    return windowValue(s->focusedWindow, kAXPositionAttribute, kAXValueCGPointType, &focusedFrame.origin) &&
+        windowValue(s->focusedWindow, kAXSizeAttribute, kAXValueCGSizeType, &focusedFrame.size) &&
         CGRectEqualToRect(frame, focusedFrame);
 }
 
-static void forget(void) {
-    win_keys_cancel_focus();
-    if (focusedWindow) CFRelease(focusedWindow);
-    focusedWindow = NULL;
-    original = nil;
-    windowID = nil;
-    destination = 0;
-    destinationBounds = sourceBounds = CGRectZero;
-    origin = target = CGPointZero;
-    sourceDisplay = nil;
-    destinationDisplay = nil;
-    sourceSpace = 0;
-    localSelection = false;
-    didWarp = false;
+static void forget(WKDisplaySession *s) {
+    win_keys_cancel_focus(s);
+    if (s->focusedWindow) CFRelease(s->focusedWindow);
+    s->focusedWindow = NULL;
+    s->original = nil;
+    s->windowID = nil;
+    s->destination = 0;
+    s->destinationBounds = s->sourceBounds = CGRectZero;
+    s->origin = s->target = CGPointZero;
+    s->sourceDisplay = nil;
+    s->destinationDisplay = nil;
+    s->sourceSpace = 0;
+    s->localSelection = false;
+    s->didWarp = false;
 }
 
-static bool validDestination(void) {
-    return destination && CGDisplayIsActive(destination) &&
-        CGRectEqualToRect(destinationBounds, CGDisplayBounds(destination));
+static bool validDestination(WKDisplaySession *s) {
+    return s->generation == win_keys_layout_generation() && s->destination &&
+        CGDisplayIsActive(s->destination) &&
+        CGRectEqualToRect(s->destinationBounds, CGDisplayBounds(s->destination));
 }
 
-static bool begin(uint32_t display, CGRect bounds) {
+static bool begin(WKDisplaySession *s, uint32_t display, CGRect bounds) {
     @autoreleasepool {
-        if (destination || NSEvent.pressedMouseButtons ||
+        if (s->destination || NSEvent.pressedMouseButtons ||
             (!NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1)) return false;
-        origin = pointer();
-        if (!isfinite(origin.x) || !isfinite(origin.y)) { forget(); return false; }
-        sourceSpace = inspectSpace(&sourceDisplay);
+        s->origin = pointer();
+        if (!isfinite(s->origin.x) || !isfinite(s->origin.y)) { forget(s); return false; }
+        s->sourceSpace = inspectSpace(&s->sourceDisplay);
         NSString *selected = displayUUID(display);
-        sourceBounds = CGRectNull;
+        s->sourceBounds = CGRectNull;
         for (NSScreen *screen in NSScreen.screens) {
             CGDirectDisplayID candidate = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
-            if ([displayUUID(candidate) isEqual:sourceDisplay]) sourceBounds = CGDisplayBounds(candidate);
+            if ([displayUUID(candidate) isEqual:s->sourceDisplay]) s->sourceBounds = CGDisplayBounds(candidate);
         }
-        if (!sourceSpace || !selected || CGRectIsNull(sourceBounds)) {
-            forget();
+        if (!s->sourceSpace || !selected || CGRectIsNull(s->sourceBounds)) {
+            forget(s);
             return false;
         }
-        localSelection = [selected isEqual:sourceDisplay];
-        original = NSWorkspace.sharedWorkspace.frontmostApplication;
-        windowID = frontWindow(original);
-        if (windowID) {
-            AXUIElementRef app = AXUIElementCreateApplication(original.processIdentifier);
+        s->localSelection = [selected isEqual:s->sourceDisplay];
+        s->original = NSWorkspace.sharedWorkspace.frontmostApplication;
+        s->windowID = frontWindow(s->original);
+        if (s->windowID) {
+            AXUIElementRef app = AXUIElementCreateApplication(s->original.processIdentifier);
             if (app) {
                 AXUIElementSetMessagingTimeout(app, 0.08);
                 CFTypeRef window = NULL;
                 if (AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &window) == kAXErrorSuccess) {
                     if (CFGetTypeID(window) == AXUIElementGetTypeID()) {
-                        focusedWindow = window;
-                        AXUIElementSetMessagingTimeout(focusedWindow, 0.08);
+                        s->focusedWindow = window;
+                        AXUIElementSetMessagingTimeout(s->focusedWindow, 0.08);
                     } else CFRelease(window);
                 }
                 CFRelease(app);
             }
         }
-        destinationDisplay = selected;
-        destination = display;
-        destinationBounds = bounds;
+        s->destinationDisplay = selected;
+        s->destination = display;
+        s->destinationBounds = bounds;
         // The menu-bar display can keep keyboard focus after the pointer leaves it.
         // Only skip positioning when both are already on the selected display.
-        bool pointerOnTarget = CGRectContainsPoint(bounds, origin);
-        didWarp = !localSelection || !pointerOnTarget;
-        target = didWarp ? CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds)) : origin;
-        if (!validDestination() || NSEvent.pressedMouseButtons || !nearPoint(pointer(), origin) ||
-            (didWarp && CGWarpMouseCursorPosition(target) != kCGErrorSuccess)) {
-            forget();
+        bool pointerOnTarget = CGRectContainsPoint(bounds, s->origin);
+        s->didWarp = !s->localSelection || !pointerOnTarget;
+        s->target = s->didWarp ? CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds)) : s->origin;
+        if (!validDestination(s) || NSEvent.pressedMouseButtons || !nearPoint(pointer(), s->origin) ||
+            (s->didWarp && CGWarpMouseCursorPosition(s->target) != kCGErrorSuccess)) {
+            forget(s);
             return false;
         }
         return true;
@@ -158,26 +144,26 @@ static bool begin(uint32_t display, CGRect bounds) {
 }
 
 // 0 = unsafe or unknown, 1 = already positioned, 2 = warped, verify before posting.
-int win_keys_select_display(uint32_t display, CGRect bounds) {
-    if (!begin(display, bounds)) return 0;
-    return didWarp ? 2 : 1;
+int win_keys_select_display(WKDisplaySession *s, uint32_t display, CGRect bounds) {
+    if (!begin(s, display, bounds)) return 0;
+    return s->didWarp ? 2 : 1;
 }
 
-bool win_keys_step_safe(void) {
+bool win_keys_step_safe(WKDisplaySession *s) {
     @autoreleasepool {
         CGPoint point = pointer();
-        return validDestination() && !NSEvent.pressedMouseButtons &&
-            CGRectContainsPoint(destinationBounds, point) && nearPoint(point, target);
+        return validDestination(s) && !NSEvent.pressedMouseButtons &&
+            CGRectContainsPoint(s->destinationBounds, point) && nearPoint(point, s->target);
     }
 }
 
-uint64_t win_keys_destination_space(void) {
+uint64_t win_keys_destination_space(WKDisplaySession *s) {
     @autoreleasepool {
-        return win_keys_step_safe() ? inspectSpace(&destinationDisplay) : 0;
+        return win_keys_step_safe(s) ? inspectSpace(&s->destinationDisplay) : 0;
     }
 }
 
-static bool eligibleWindow(NSDictionary *info, CGRect *frame) {
+static bool eligibleWindow(WKDisplaySession *s, NSDictionary *info, CGRect *frame) {
     NSDictionary *bounds = info[@"kCGWindowBounds"];
     return [info[@"kCGWindowIsOnscreen"] boolValue] &&
         [info[@"kCGWindowNumber"] unsignedIntValue] &&
@@ -187,20 +173,15 @@ static bool eligibleWindow(NSDictionary *info, CGRect *frame) {
         [bounds isKindOfClass:NSDictionary.class] &&
         CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, frame) &&
         !CGRectIsEmpty(*frame) && frame->size.width > 1 && frame->size.height > 1 &&
-        CGRectContainsRect(destinationBounds, *frame);
+        CGRectContainsRect(s->destinationBounds, *frame);
 }
 
 // Resolve the exact Quartz window when macOS exposes the read-only AX ID.
 // The public geometry fallback is allowed only for a unique close frame;
 // a known different ID can never match.
 static CGWindowID axWindowID(AXUIElementRef element) {
-    static AXError (*getWindow)(AXUIElementRef, CGWindowID *);
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        getWindow = dlsym(RTLD_DEFAULT, "_AXUIElementGetWindow");
-    });
     CGWindowID wid = 0;
-    return getWindow && getWindow(element, &wid) == kAXErrorSuccess ? wid : 0;
+    return displayAPI.getWindow && displayAPI.getWindow(element, &wid) == kAXErrorSuccess ? wid : 0;
 }
 
 static bool nearFrame(CGRect a, CGRect b) {
@@ -217,9 +198,9 @@ static bool focusError(const char *reason) {
 
 // Use Quartz front-to-back order and never activate an app unless its exact
 // visible window has been identified. Keep all logs free of titles and input.
-static bool focusContext(uint64_t expected, bool direct) {
-    if (IsSecureEventInputEnabled() || !win_keys_step_safe()) return false;
-    if (expected) return win_keys_destination_space() == expected;
+static bool focusContext(WKDisplaySession *s, uint64_t expected, bool direct) {
+    if (IsSecureEventInputEnabled() || !win_keys_step_safe(s)) return false;
+    if (expected) return win_keys_destination_space(s) == expected;
     // A direct focus has no pending animation. A private Space ID may
     // be unavailable; the currently visible exact window is authoritative.
     // The post-switch path still requires a known stable Space ID.
@@ -250,12 +231,12 @@ static bool actualFocus(AXUIElementRef ax, AXUIElementRef match, CGWindowID wid,
         NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app.processIdentifier;
 }
 
-static CGWindowID frontEligibleID(void) {
+static CGWindowID frontEligibleID(WKDisplaySession *s) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, 0));
     for (NSDictionary *info in windows) {
         CGRect frame;
-        if (!eligibleWindow(info, &frame)) continue;
+        if (!eligibleWindow(s, info, &frame)) continue;
         NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:
             [info[@"kCGWindowOwnerPID"] intValue]];
         if (app && !app.hidden && !app.terminated &&
@@ -265,16 +246,16 @@ static CGWindowID frontEligibleID(void) {
     return 0;
 }
 
-static int focusDestination(uint64_t expected, bool direct) {
+static int focusDestination(WKDisplaySession *s, uint64_t expected, bool direct) {
     @autoreleasepool {
-        win_keys_cancel_focus();
-        if (!focusContext(expected, direct))
+        win_keys_cancel_focus(s);
+        if (!focusContext(s, expected, direct))
             return focusError("destination changed or secure input");
         NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
             kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, 0));
         for (NSDictionary *info in windows) {
             CGRect frame;
-            if (!eligibleWindow(info, &frame)) continue;
+            if (!eligibleWindow(s, info, &frame)) continue;
             CGWindowID wid = [info[@"kCGWindowNumber"] unsignedIntValue];
             pid_t pid = [info[@"kCGWindowOwnerPID"] intValue];
             NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
@@ -320,15 +301,15 @@ static int focusDestination(uint64_t expected, bool direct) {
                 return focusError(ambiguous ? "ambiguous AX geometry" : "no matching AX window");
             }
             int result = FocusRejected;
-            if (NSProcessInfo.processInfo.systemUptime <= deadline && focusContext(expected, direct)) {
+            if (NSProcessInfo.processInfo.systemUptime <= deadline && focusContext(s, expected, direct)) {
                 NSArray *latest = CFBridgingRelease(CGWindowListCopyWindowInfo(
                     kCGWindowListOptionIncludingWindow, wid));
                 NSDictionary *candidate = latest.firstObject;
                 CGRect latestFrame;
                 if ([candidate[@"kCGWindowNumber"] isEqual:info[@"kCGWindowNumber"]] &&
                     [candidate[@"kCGWindowOwnerPID"] intValue] == pid &&
-                    eligibleWindow(candidate, &latestFrame) && nearFrame(frame, latestFrame) &&
-                    frontEligibleID() == wid) {
+                    eligibleWindow(s, candidate, &latestFrame) && nearFrame(frame, latestFrame) &&
+                    frontEligibleID(s) == wid && focusContext(s, expected, direct)) {
                     // AXRaise alone is not a keyboard-focus operation. Make
                     // this identified window main before activating its app.
                     Boolean settable = false;
@@ -343,11 +324,11 @@ static int focusDestination(uint64_t expected, bool direct) {
                     if (verified) {
                         result = FocusConfirmed;
                     } else if (activated || raised == kAXErrorSuccess || main == kAXErrorSuccess) {
-                        pendingFocusWindow = (AXUIElementRef)CFRetain(match);
-                        pendingFocusID = wid;
-                        pendingFocusPID = pid;
-                        pendingFocusSpace = expected;
-                        pendingFocusDirect = direct;
+                        s->pendingFocusWindow = (AXUIElementRef)CFRetain(match);
+                        s->pendingFocusID = wid;
+                        s->pendingFocusPID = pid;
+                        s->pendingFocusSpace = expected;
+                        s->pendingFocusDirect = direct;
                         result = FocusPending;
                     }
                     fprintf(stderr, "space focus request: accepted=%d verified=%d main=%d raise=%d activation=%d\n",
@@ -366,44 +347,44 @@ static int focusDestination(uint64_t expected, bool direct) {
     }
 }
 
-int win_keys_focus_destination(uint64_t expected) {
-    return focusDestination(expected, false);
+int win_keys_focus_destination(WKDisplaySession *s, uint64_t expected) {
+    return focusDestination(s, expected, false);
 }
 
-int win_keys_focus_current_destination(void) {
-    uint64_t expected = win_keys_destination_space();
+int win_keys_focus_current_destination(WKDisplaySession *s) {
+    uint64_t expected = win_keys_destination_space(s);
     fprintf(stderr, "space direct focus: target Space known=%d\n", expected != 0);
-    return focusDestination(expected, true);
+    return focusDestination(s, expected, true);
 }
 
 // Read only; never reissue activation while waiting. A sibling window of
 // the same app is not success; the selected window must still be visible.
-int win_keys_poll_focus(void) {
+int win_keys_poll_focus(WKDisplaySession *s) {
     @autoreleasepool {
-        if (!pendingFocusWindow || !focusContext(pendingFocusSpace, pendingFocusDirect)) {
-            win_keys_cancel_focus();
+        if (!s->pendingFocusWindow || !focusContext(s, s->pendingFocusSpace, s->pendingFocusDirect)) {
+            win_keys_cancel_focus(s);
             return FocusRejected;
         }
         NSArray *latest = CFBridgingRelease(CGWindowListCopyWindowInfo(
-            kCGWindowListOptionIncludingWindow, pendingFocusID));
+            kCGWindowListOptionIncludingWindow, s->pendingFocusID));
         NSDictionary *candidate = latest.firstObject;
         CGRect frame;
-        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pendingFocusPID];
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:s->pendingFocusPID];
         if (!app || app.hidden || app.terminated ||
-            [candidate[@"kCGWindowNumber"] unsignedIntValue] != pendingFocusID ||
-            [candidate[@"kCGWindowOwnerPID"] intValue] != pendingFocusPID ||
-            !eligibleWindow(candidate, &frame)) {
-            win_keys_cancel_focus();
+            [candidate[@"kCGWindowNumber"] unsignedIntValue] != s->pendingFocusID ||
+            [candidate[@"kCGWindowOwnerPID"] intValue] != s->pendingFocusPID ||
+            !eligibleWindow(s, candidate, &frame)) {
+            win_keys_cancel_focus(s);
             return FocusRejected;
         }
         if (!app.active) return FocusPending;
-        AXUIElementRef ax = AXUIElementCreateApplication(pendingFocusPID);
-        if (!ax) { win_keys_cancel_focus(); return FocusRejected; }
+        AXUIElementRef ax = AXUIElementCreateApplication(s->pendingFocusPID);
+        if (!ax) { win_keys_cancel_focus(s); return FocusRejected; }
         AXUIElementSetMessagingTimeout(ax, 0.06);
-        bool verified = actualFocus(ax, pendingFocusWindow, pendingFocusID, app);
+        bool verified = actualFocus(ax, s->pendingFocusWindow, s->pendingFocusID, app);
         CFRelease(ax);
         if (verified) {
-            win_keys_cancel_focus();
+            win_keys_cancel_focus(s);
             fprintf(stderr, "space focus verified asynchronously\n");
             return FocusConfirmed;
         }
@@ -411,23 +392,22 @@ int win_keys_poll_focus(void) {
     }
 }
 
-void win_keys_end_step(bool restoreCursor, bool restoreFocus, bool follow) {
+void win_keys_end_step(WKDisplaySession *s, bool restoreFocus) {
     @autoreleasepool {
-        if (!restoreCursor || !win_keys_step_safe()) {
-            forget();
+        if (!win_keys_step_safe(s)) {
+            forget(s);
             return;
         }
-        if (!sameSpace(sourceSpace, inspectSpace(&sourceDisplay))) {
-            forget();
+        if (!sameSpace(s->sourceSpace, inspectSpace(&s->sourceDisplay))) {
+            forget(s);
             return;
         }
-        // Follow mode keeps cursor on the selected display, even without a window.
-        bool returned = follow || !didWarp || CGWarpMouseCursorPosition(origin) == kCGErrorSuccess;
-        if (returned && restoreFocus && focusedWindow &&
-            (!original.active || ![windowID isEqual:frontWindow(original)]) &&
-            originalVisible() && (original.active || [original activateWithOptions:0])) {
-            AXUIElementPerformAction(focusedWindow, kAXRaiseAction);
+        bool returned = !s->didWarp || CGWarpMouseCursorPosition(s->origin) == kCGErrorSuccess;
+        if (returned && restoreFocus && s->focusedWindow &&
+            (!s->original.active || ![s->windowID isEqual:frontWindow(s->original)]) &&
+            originalVisible(s) && (s->original.active || [s->original activateWithOptions:0])) {
+            AXUIElementPerformAction(s->focusedWindow, kAXRaiseAction);
         }
-        forget();
+        forget(s);
     }
 }

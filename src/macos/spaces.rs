@@ -1,25 +1,37 @@
-//! Nonblocking, main-loop-only Control-arrow sequences. No waits inside the tap.
+//! Main-thread display session driver. The tap never calls AppKit or posts keys.
 use super::{
-    CGEventPost, HID, Owned, Session,
-    monitors::{Bounds, Screens, Target, generation},
-    selection::{Selection, Step},
+    CGEventPost, HID, Owned, Ref, TapContext,
+    monitors::{Bounds, Target, generation},
+    selection::Step,
     tagged_event,
 };
-use std::time::{Duration, Instant};
+use std::{
+    ffi::c_void,
+    ptr::NonNull,
+    time::{Duration, Instant},
+};
 
 pub(super) const TAG: i64 = 0x574b_504f;
 const CONTROL: u64 = 1 << 18;
 const ARROW_FLAGS: u64 = CONTROL | (1 << 21) | (1 << 23);
 
 unsafe extern "C" {
-    fn win_keys_select_display(display: u32, bounds: Bounds) -> i32;
-    fn win_keys_step_safe() -> bool;
-    fn win_keys_destination_space() -> u64;
-    fn win_keys_focus_destination(space: u64) -> i32;
-    fn win_keys_focus_current_destination() -> i32;
-    fn win_keys_poll_focus() -> i32;
-    fn win_keys_cancel_focus();
-    fn win_keys_end_step(cursor: bool, focus: bool, follow: bool);
+    fn win_keys_prepare_badge() -> bool;
+    fn win_keys_stop_badge(registered: bool);
+    fn win_keys_session_create(generation: u64) -> Ref;
+    fn win_keys_session_destroy(raw: Ref);
+    fn win_keys_open_badge(raw: Ref, number: u32) -> bool;
+    fn win_keys_refresh_badge(raw: Ref) -> bool;
+    fn win_keys_close_badge(raw: Ref);
+    fn win_keys_badge_will_switch(raw: Ref, right: bool);
+    fn win_keys_select_display(raw: Ref, display: u32, bounds: Bounds) -> i32;
+    fn win_keys_step_safe(raw: Ref) -> bool;
+    fn win_keys_destination_space(raw: Ref) -> u64;
+    fn win_keys_focus_destination(raw: Ref, space: u64) -> i32;
+    fn win_keys_focus_current_destination(raw: Ref) -> i32;
+    fn win_keys_poll_focus(raw: Ref) -> i32;
+    fn win_keys_cancel_focus(raw: Ref);
+    fn win_keys_end_step(raw: Ref, restore_focus: bool);
 }
 
 fn chord(key: u16) -> Result<[Owned; 4], &'static str> {
@@ -65,35 +77,6 @@ impl Settling {
     }
 }
 
-#[derive(Debug, PartialEq)]
-enum Action {
-    Begin(u64, Target),
-    Send(Step),
-    End,
-    Idle,
-}
-
-fn next(current: Option<u64>, selection: &Selection, ready: bool) -> Action {
-    let step = selection.steps.front();
-    if let Some(id) = current {
-        if let Some(first) = step.filter(|s| s.press == id) {
-            return if ready {
-                Action::Send(*first)
-            } else {
-                Action::Idle
-            };
-        }
-        if selection.selected.is_none() || id != selection.press {
-            return if ready { Action::End } else { Action::Idle };
-        }
-    } else if let Some(first) = step {
-        return Action::Begin(first.press, first.target);
-    } else if let Some(target) = selection.selected {
-        return Action::Begin(selection.press, target);
-    }
-    Action::Idle
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum FocusPhase {
     #[default]
@@ -135,411 +118,522 @@ fn verification_action(
     }
 }
 
-#[derive(Default)]
-pub(super) struct Switcher {
-    current: Option<(u64, u64)>,
+// The tap owns only the currently valid input. One main-loop turn first
+// disposes of any retired native state, then starts or advances its successor.
+pub(super) struct DisplayService<'a> {
+    ctx: &'a TapContext,
+    registered: bool,
+}
+
+impl<'a> DisplayService<'a> {
+    pub fn start(ctx: &'a TapContext) -> Self {
+        let registered = unsafe { win_keys_prepare_badge() };
+        if !registered {
+            eprintln!("display change notifications unavailable");
+        }
+        Self { ctx, registered }
+    }
+
+    pub fn starting(&self) -> bool {
+        self.ctx
+            .shortcuts
+            .borrow()
+            .selection
+            .active
+            .as_ref()
+            .is_some_and(|s| s.runtime.is_none())
+    }
+
+    pub fn timeout(&self, idle: Duration) -> f64 {
+        let input = self.ctx.shortcuts.borrow();
+        let selection = &input.selection;
+        match &selection.active {
+            _ if selection.closing.is_some() => 0.0,
+            Some(s) if s.runtime.is_none() => 0.0,
+            Some(_) => 0.01,
+            None => idle.as_secs_f64(),
+        }
+    }
+
+    // No new native session may start while a previous one still owns
+    // resources. Drop the input borrow before closing AppKit objects.
+    fn retire(ctx: &TapContext) {
+        let (closing, cancelled) = {
+            let mut input = ctx.shortcuts.borrow_mut();
+            input.selection.cancel_stale(generation());
+            (
+                input.selection.closing.take(),
+                std::mem::take(&mut input.selection.cancelled),
+            )
+        };
+        if let Some(runtime) = closing {
+            runtime.finish(!cancelled);
+        }
+    }
+
+    pub fn tick(&self) -> Result<(), &'static str> {
+        let ctx = self.ctx;
+        Self::retire(ctx);
+
+        // AppKit may re-enter the run loop. Neither a RefCell borrow nor
+        // a pointer into the selection crosses a platform call.
+        let (id, target, stored) = {
+            let mut input = ctx.shortcuts.borrow_mut();
+            let Some(s) = input.selection.active.as_mut() else {
+                return Ok(());
+            };
+            (s.id, s.target, s.runtime.take())
+        };
+        let mut runtime = match stored {
+            Some(r) => r,
+            None => {
+                let Some(r) = Runtime::begin(ctx, id, target) else {
+                    ctx.shortcuts.borrow_mut().selection.cancel(id);
+                    return Ok(());
+                };
+                r
+            }
+        };
+        runtime.advance(ctx)?;
+        let restore = {
+            let mut input = ctx.shortcuts.borrow_mut();
+            let selection = &mut input.selection;
+            if let Some(s) = selection.active.as_mut().filter(|s| s.id == id) {
+                s.runtime = Some(runtime);
+                return Ok(());
+            }
+            !selection.cancelled
+        };
+        runtime.finish(restore);
+        Ok(())
+    }
+}
+
+impl Drop for DisplayService<'_> {
+    fn drop(&mut self) {
+        // A disabled tap or an error must not restore focus or post input.
+        let closing = {
+            let mut input = self.ctx.shortcuts.borrow_mut();
+            input.selection.invalidate();
+            input.selection.closing.take()
+        };
+        drop(closing);
+        unsafe { win_keys_stop_badge(self.registered) };
+    }
+}
+
+// Main-thread-only unique owner of a retained WKDisplaySession. No native
+// work escapes an FFI call. Destruction never requests a warp or activation.
+struct Native(NonNull<c_void>);
+
+impl Native {
+    fn new(generation: u64) -> Option<Self> {
+        NonNull::new(unsafe { win_keys_session_create(generation) }).map(Self)
+    }
+}
+
+impl Drop for Native {
+    fn drop(&mut self) {
+        unsafe {
+            win_keys_close_badge(self.0.as_ptr());
+            win_keys_session_destroy(self.0.as_ptr());
+        }
+    }
+}
+
+pub(super) struct Runtime {
+    native: Native,
+    id: u64,
+    generation: u64,
     ready: Option<Instant>,
-    sent: bool,
     last_sent: Option<Instant>,
     settling: Settling,
     focus: FocusPhase,
-    // After a native handoff request, don't fight it by reactivating the old
-    // application, even if confirmation times out.
     handoff_requested: bool,
 }
 
-impl Switcher {
-    pub fn active(&self) -> bool {
-        self.current.is_some()
+impl Runtime {
+    fn raw(&self) -> Ref {
+        self.native.0.as_ptr()
     }
 
-    fn finish(&mut self, restore: bool, keep_destination: bool) {
-        if self.current.take().is_some() {
-            unsafe {
-                win_keys_end_step(
-                    restore,
-                    restore && self.sent && !keep_destination,
-                    keep_destination,
-                )
-            };
+    fn begin(ctx: &TapContext, id: u64, target: Target) -> Option<Self> {
+        if target.generation != generation() || unsafe { super::IsSecureEventInputEnabled() } != 0 {
+            return None;
         }
-        self.ready = None;
-        self.sent = false;
-        self.last_sent = None;
-        self.settling = Settling::default();
-        self.focus = FocusPhase::Idle;
-        self.handoff_requested = false;
-    }
-
-    fn abort(&mut self, session: &Session, screens: &mut Screens) {
-        screens.hide();
-        self.finish(false, false);
-        let mut state = session.shortcuts.borrow_mut();
-        state.selection.selected = None;
-        state.selection.steps.clear();
-    }
-
-    fn focus_result(&mut self, session: &Session, screens: &mut Screens, success: bool) {
-        unsafe { win_keys_cancel_focus() };
-        if let Some((press, _)) = self.current {
-            session
-                .shortcuts
-                .borrow_mut()
-                .selection
-                .finish_focus(press, success);
+        let native = Native::new(target.generation)?;
+        let raw = native.0.as_ptr();
+        let mode = unsafe { win_keys_select_display(raw, target.id, target.bounds) };
+        if mode == 0 {
+            return None;
         }
-        self.focus = FocusPhase::Idle;
-        if success {
-            eprintln!("space focus complete; selection closed");
-            self.finish(true, true);
-            screens.update(session);
-        } else {
-            eprintln!("space focus not completed; selection retained");
-        }
-    }
-
-    fn handle_request(
-        &mut self,
-        session: &Session,
-        screens: &mut Screens,
-        status: i32,
-        epoch: u64,
-    ) {
-        match status {
-            1 => {
-                self.handoff_requested = true;
-                self.focus_result(session, screens, true);
-            }
-            2 => {
-                self.handoff_requested = true;
-                let now = Instant::now();
-                self.focus = FocusPhase::Verifying {
-                    deadline: now + VERIFY_TIMEOUT,
-                    next_poll: now + VERIFY_INTERVAL,
-                    epoch,
-                };
-            }
-            _ => self.focus_result(session, screens, false),
-        }
-    }
-
-    fn advance_focus(&mut self, session: &Session, screens: &mut Screens) -> bool {
-        let (press, epoch) = {
-            let state = session.shortcuts.borrow();
-            (state.selection.press, state.selection.input_epoch)
+        let runtime = Self {
+            native,
+            id,
+            generation: target.generation,
+            ready: (mode == 2).then(|| Instant::now() + POSITION_DELAY),
+            last_sent: None,
+            settling: Settling::default(),
+            focus: FocusPhase::Idle,
+            handoff_requested: false,
         };
-        let same_gesture = self.current.is_some_and(|(current, _)| current == press);
+        if !runtime.live(ctx) || !unsafe { win_keys_open_badge(raw, target.index as u32 + 1) } {
+            let restore = !ctx.shortcuts.borrow().selection.cancelled;
+            runtime.finish(restore);
+            return None;
+        }
+        Some(runtime)
+    }
+
+    fn live(&self, ctx: &TapContext) -> bool {
+        ctx.shortcuts.borrow().selection.owns(self.id)
+            && self.generation == generation()
+            && unsafe { super::IsSecureEventInputEnabled() } == 0
+    }
+
+    fn finish(self, restore: bool) {
+        if restore
+            && self.generation == generation()
+            && !self.handoff_requested
+            && unsafe { super::IsSecureEventInputEnabled() } == 0
+        {
+            unsafe {
+                win_keys_close_badge(self.raw());
+                win_keys_end_step(self.raw(), self.last_sent.is_some());
+            }
+        }
+        // Native::drop releases AX references even on cancellation or failure.
+    }
+
+    fn focus_result(&mut self, ctx: &TapContext, success: bool) {
+        unsafe { win_keys_cancel_focus(self.raw()) };
+        ctx.shortcuts
+            .borrow_mut()
+            .selection
+            .finish_focus(self.id, success);
+        self.focus = FocusPhase::Idle;
+        if !success {
+            eprintln!("space focus not completed; retry while still holding the shortcut");
+        }
+    }
+
+    fn handle_request(&mut self, ctx: &TapContext, status: i32, epoch: u64) {
+        // Once a native activation was accepted, never fight it on release.
+        self.handoff_requested |= matches!(status, 1 | 2);
+        if status == 2 {
+            let now = Instant::now();
+            self.focus = FocusPhase::Verifying {
+                deadline: now + VERIFY_TIMEOUT,
+                next_poll: now + VERIFY_INTERVAL,
+                epoch,
+            };
+        } else {
+            self.focus_result(ctx, status == 1);
+        }
+    }
+
+    fn advance_focus(&mut self, ctx: &TapContext) {
         let now = Instant::now();
+        let input_epoch = ctx.shortcuts.borrow().selection.input_epoch;
         match self.focus {
-            FocusPhase::Idle => return false,
-            FocusPhase::Settling {
-                requested,
-                epoch: expected,
-            } => {
-                if !same_gesture || epoch != expected {
-                    eprintln!("space deferred focus cancelled: newer input");
-                    if same_gesture {
-                        self.abort(session, screens);
-                    } else {
-                        self.finish(false, false);
-                    }
-                    return true;
+            FocusPhase::Idle => {}
+            FocusPhase::Settling { requested, epoch } => {
+                if epoch != input_epoch {
+                    ctx.shortcuts.borrow_mut().selection.cancel(self.id);
+                    return;
                 }
-                let space = unsafe { win_keys_destination_space() };
-                if let Some(space) =
-                    self.settling
-                        .poll(self.last_sent.unwrap(), requested, now, space)
-                {
+                let space = unsafe { win_keys_destination_space(self.raw()) };
+                let sent = self.last_sent.expect("settling follows a posted arrow");
+                if let Some(space) = self.settling.poll(sent, requested, now, space) {
                     if space == 0 {
-                        eprintln!("space deferred focus skipped: target Space not stable");
-                        self.focus_result(session, screens, false);
-                    } else {
-                        let status = unsafe { win_keys_focus_destination(space) };
-                        self.handle_request(session, screens, status, expected);
+                        self.focus_result(ctx, false);
+                    } else if self.live(ctx)
+                        && ctx.shortcuts.borrow().selection.input_epoch == epoch
+                    {
+                        let status = unsafe { win_keys_focus_destination(self.raw(), space) };
+                        self.handle_request(ctx, status, epoch);
                     }
                 }
             }
             FocusPhase::Verifying {
                 deadline,
                 next_poll,
-                epoch: expected,
+                epoch,
             } => {
-                match verification_action(deadline, next_poll, now, same_gesture, epoch == expected)
-                {
-                    Verification::Cancel => {
-                        eprintln!("space focus verification cancelled: newer input");
-                        if same_gesture {
-                            self.abort(session, screens);
-                        } else {
-                            self.finish(false, false);
-                        }
-                    }
-                    Verification::Timeout => {
-                        eprintln!("space focus verification timed out");
-                        self.focus_result(session, screens, false);
-                    }
+                match verification_action(
+                    deadline,
+                    next_poll,
+                    now,
+                    self.live(ctx),
+                    input_epoch == epoch,
+                ) {
+                    Verification::Cancel => ctx.shortcuts.borrow_mut().selection.cancel(self.id),
+                    Verification::Timeout => self.focus_result(ctx, false),
                     Verification::Wait => {}
-                    Verification::Poll => match unsafe { win_keys_poll_focus() } {
-                        1 => self.focus_result(session, screens, true),
+                    Verification::Poll => match unsafe { win_keys_poll_focus(self.raw()) } {
                         2 => {
                             self.focus = FocusPhase::Verifying {
                                 deadline,
                                 next_poll: Instant::now() + VERIFY_INTERVAL,
-                                epoch: expected,
-                            };
+                                epoch,
+                            }
                         }
-                        _ => self.focus_result(session, screens, false),
+                        status => self.focus_result(ctx, status == 1),
                     },
                 }
             }
         }
-        true
     }
 
-    pub fn tick(&mut self, session: &Session, screens: &mut Screens) -> Result<(), &'static str> {
-        if std::mem::take(&mut session.shortcuts.borrow_mut().selection.cancelled) {
-            self.finish(false, false);
+    fn advance(&mut self, ctx: &TapContext) -> Result<(), &'static str> {
+        if !self.live(ctx) {
+            ctx.shortcuts.borrow_mut().selection.cancel(self.id);
+            return Ok(());
         }
-        loop {
-            if self.current.is_some_and(|(_, g)| g != generation()) {
-                self.finish(false, false);
-                screens.update(session);
-                break;
-            }
-            let ready = self.ready.is_none_or(|at| Instant::now() >= at);
-            // A cursor warp is asynchronous: check after the positioning interval.
-            if self.active() && ready && !unsafe { win_keys_step_safe() } {
-                eprintln!("space selection cancelled: pointer or display changed");
-                self.abort(session, screens);
-                break;
-            }
-            if self.advance_focus(session, screens) {
-                break;
-            }
-            let action = next(
-                self.current.map(|(press, _)| press),
-                &session.shortcuts.borrow().selection,
-                ready,
-            );
-            match action {
-                Action::Idle => break,
-                Action::End => {
-                    self.finish(true, self.handoff_requested);
-                    break;
-                }
-                Action::Begin(press, display) => {
-                    if display.generation != generation() {
-                        self.abort(session, screens);
-                        break;
-                    }
-                    let mode = unsafe { win_keys_select_display(display.id, display.bounds) };
-                    if mode == 0 {
-                        self.abort(session, screens);
-                        break;
-                    }
-                    self.current = Some((press, display.generation));
-                    if mode == 2 {
-                        self.ready = Some(Instant::now() + POSITION_DELAY);
-                    }
-                }
-                Action::Send(step) => {
-                    if step.target.generation != generation()
-                        || unsafe { super::IsSecureEventInputEnabled() } != 0
-                    {
-                        self.abort(session, screens);
-                        break;
-                    }
-                    if step.key == 34 {
-                        session.shortcuts.borrow_mut().selection.steps.pop_front();
-                        let (epoch, press) = {
-                            let state = session.shortcuts.borrow();
-                            (state.selection.input_epoch, state.selection.press)
-                        };
-                        if epoch != step.input_epoch || press != step.press {
-                            eprintln!("space focus skipped: newer input or gesture");
-                            if press == step.press {
-                                self.abort(session, screens);
-                            } else {
-                                self.finish(false, false);
-                            }
-                            break;
-                        }
-                        if self.sent {
+        let ready = self.ready.is_none_or(|at| Instant::now() >= at);
+        if ready && !unsafe { win_keys_step_safe(self.raw()) } {
+            ctx.shortcuts.borrow_mut().selection.cancel(self.id);
+            return Ok(());
+        }
+        if self.focus != FocusPhase::Idle {
+            self.advance_focus(ctx);
+        } else if ready {
+            while self.live(ctx) {
+                let step = ctx
+                    .shortcuts
+                    .borrow_mut()
+                    .selection
+                    .active
+                    .as_mut()
+                    .filter(|s| s.id == self.id)
+                    .and_then(|s| s.steps.pop_front());
+                match step {
+                    None => break,
+                    Some(Step::Focus(epoch)) => {
+                        if ctx.shortcuts.borrow().selection.input_epoch != epoch {
+                            ctx.shortcuts.borrow_mut().selection.cancel(self.id);
+                        } else if self.last_sent.is_some() {
                             self.settling = Settling::default();
                             self.focus = FocusPhase::Settling {
                                 requested: Instant::now(),
-                                epoch: step.input_epoch,
+                                epoch,
                             };
                         } else {
-                            let status = unsafe { win_keys_focus_current_destination() };
-                            self.handle_request(session, screens, status, step.input_epoch);
+                            let status = unsafe { win_keys_focus_current_destination(self.raw()) };
+                            self.handle_request(ctx, status, epoch);
                         }
                         break;
                     }
-                    // Allocate the entire chord before posting, without waits.
-                    let events = chord(step.key)?;
-                    if step.target.generation != generation()
-                        || unsafe { super::IsSecureEventInputEnabled() } != 0
-                    {
-                        self.abort(session, screens);
-                        break;
+                    Some(Step::Arrow(key)) => {
+                        let events = chord(key)?;
+                        unsafe { win_keys_badge_will_switch(self.raw(), key == 124) };
+                        if !self.live(ctx) {
+                            break;
+                        }
+                        // Once begun always finish the complete modifier/key pair.
+                        for event in &events {
+                            unsafe { CGEventPost(HID, event.raw()) };
+                        }
+                        self.last_sent = Some(Instant::now());
                     }
-                    session.shortcuts.borrow_mut().selection.steps.pop_front();
-                    screens.will_switch(step);
-                    for event in &events {
-                        unsafe { CGEventPost(HID, event.raw()) };
-                    }
-                    self.sent = true;
-                    self.last_sent = Some(Instant::now());
-                    self.settling = Settling::default();
                 }
             }
         }
+        // Read the layout only when due, after servicing ready commands.
+        if !self.live(ctx) || !unsafe { win_keys_refresh_badge(self.raw()) } {
+            ctx.shortcuts.borrow_mut().selection.cancel(self.id);
+        }
         Ok(())
-    }
-}
-
-impl Drop for Switcher {
-    fn drop(&mut self) {
-        self.finish(false, false);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::macos::{self, Ref};
+    use crate::macos::{self, selection::Selection};
     use win_keys::hotkeys::{
         KeyEvent,
         Kind::{self, *},
     };
 
-    fn key(s: &mut Selection, code: u16, kind: Kind) {
+    fn input(s: &mut Selection, keycode: u16, kind: Kind, left: bool) {
         s.filter_with(
             KeyEvent {
-                keycode: code,
+                keycode,
                 kind,
-                flags: if code == 58 && s.selected.is_some() {
-                    0
-                } else {
-                    1 << 19
-                },
+                flags: if left { 1 << 19 | 0x20 } else { 0 },
                 synthetic: false,
             },
             macos::monitors::fixture,
         );
     }
-
     fn selected() -> Selection {
         let mut s = Selection::default();
-        key(&mut s, 58, FlagsChanged);
-        key(&mut s, 18, Down);
+        input(&mut s, 58, FlagsChanged, true);
+        input(&mut s, 18, Down, true);
         s
     }
-
-    #[test]
-    fn preview_starts_before_arrows_and_ends_without_waiting() {
-        let mut s = selected();
-        assert_eq!(
-            next(None, &s, false),
-            Action::Begin(1, macos::monitors::fixture(0).unwrap())
-        );
-        assert_eq!(next(Some(1), &s, false), Action::Idle);
-        key(&mut s, 18, Up);
-        assert_eq!(next(Some(1), &s, false), Action::Idle);
-        assert_eq!(next(Some(1), &s, true), Action::End);
-        assert_eq!(next(None, &s, true), Action::Idle);
+    fn tap(s: &mut Selection, key: u16) {
+        input(s, key, Down, true);
+        input(s, key, Repeat, true);
+        input(s, key, Up, true);
     }
 
     #[test]
-    fn no_direction_or_release_delay_after_positioning() {
-        for release in [58, 18] {
+    fn either_release_revokes_queued_arrows_and_focus() {
+        for option_first in [false, true] {
             let mut s = selected();
-            for code in [124, 124, 123, 123] {
-                key(&mut s, code, Down);
-                key(&mut s, code, Repeat);
-                key(&mut s, code, Up);
+            let id = s.active.as_ref().unwrap().id;
+            tap(&mut s, 124);
+            tap(&mut s, 34);
+            assert_eq!(s.active.as_ref().unwrap().steps.len(), 2);
+            if option_first {
+                input(&mut s, 58, FlagsChanged, false)
+            } else {
+                input(&mut s, 18, Up, true)
             }
-            key(
-                &mut s,
-                release,
-                if release == 58 { FlagsChanged } else { Up },
-            );
-            assert_eq!(next(Some(1), &s, false), Action::Idle);
-            for code in [124, 124, 123, 123] {
-                let Action::Send(step) = next(Some(1), &s, true) else {
-                    panic!()
-                };
-                assert_eq!(step.key, code);
-                s.steps.pop_front();
-            }
-            assert_eq!(next(Some(1), &s, true), Action::End);
+            assert!(!s.owns(id));
+            assert!(s.active.is_none() && s.closing.is_none());
         }
     }
 
     #[test]
-    fn reselect_ends_previous_excursion_before_warp() {
+    fn retire_native_state_before_reselecting_during_positioning_or_focus() {
+        let ctx = TapContext::new(macos::State::Shortcuts);
+        let now = Instant::now();
+        for phase in [
+            FocusPhase::Idle,
+            FocusPhase::Settling {
+                requested: now,
+                epoch: 0,
+            },
+            FocusPhase::Verifying {
+                deadline: now + VERIFY_TIMEOUT,
+                next_poll: now,
+                epoch: 0,
+            },
+        ] {
+            for option_first in [false, true] {
+                let old = {
+                    let mut input_state = ctx.shortcuts.borrow_mut();
+                    let s = &mut input_state.selection;
+                    *s = selected();
+                    tap(s, 124);
+                    tap(s, 34);
+                    let first = s.active.as_mut().unwrap();
+                    let id = first.id;
+                    // Create a real retained handle without a display, cursor
+                    // move, window, or event tap. No system input can be sent.
+                    if phase != FocusPhase::Idle {
+                        first.steps.clear();
+                    }
+                    first.runtime = Some(Runtime {
+                        native: Native::new(generation()).unwrap(),
+                        id,
+                        generation: generation(),
+                        ready: (phase == FocusPhase::Idle).then_some(now + POSITION_DELAY),
+                        last_sent: (phase != FocusPhase::Idle).then_some(now),
+                        settling: Settling::default(),
+                        focus: phase,
+                        handoff_requested: matches!(phase, FocusPhase::Verifying { .. }),
+                    });
+                    if option_first {
+                        input(s, 58, FlagsChanged, false);
+                        input(s, 18, Up, false);
+                        input(s, 58, FlagsChanged, true);
+                    } else {
+                        input(s, 18, Up, true);
+                    }
+                    assert!(s.active.is_none());
+                    assert_eq!(s.closing.as_ref().unwrap().id, id);
+                    input(s, 18, Down, true);
+                    tap(s, 123);
+                    id
+                };
+                DisplayService::retire(&ctx);
+                DisplayService::retire(&ctx);
+                let mut input_state = ctx.shortcuts.borrow_mut();
+                let s = &mut input_state.selection;
+                s.cancel(old);
+                s.finish_focus(old, true);
+                assert!(s.closing.is_none() && !s.cancelled);
+                let next = s.active.as_ref().unwrap();
+                assert!(next.runtime.is_none());
+                assert_ne!(next.id, old);
+                assert_eq!(next.steps, [Step::Arrow(123)]);
+            }
+        }
+    }
+
+    #[test]
+    fn reselect_has_its_own_queue_and_rejects_old_cancellation() {
         let mut s = selected();
-        key(&mut s, 18, Up);
-        key(&mut s, 19, Down);
-        assert_eq!(next(Some(1), &s, true), Action::End);
+        for _ in 0..10 {
+            tap(&mut s, 124)
+        }
+        tap(&mut s, 34);
+        tap(&mut s, 34);
+        let a = s.active.as_ref().unwrap();
+        assert_eq!(a.steps.len(), 9);
+        assert_eq!(a.steps.back(), Some(&Step::Focus(0)));
+        let old = a.id;
+        input(&mut s, 18, Up, true);
+        input(&mut s, 19, Down, true);
+        tap(&mut s, 123);
+        s.cancel(old);
+        s.finish_focus(old, true);
+        let b = s.active.as_ref().unwrap();
+        assert_ne!(b.id, old);
+        assert_eq!(b.target.index, 1);
+        assert_eq!(b.steps, [Step::Arrow(123)]);
+    }
+    #[test]
+    fn ordered_arrows_and_final_i_are_owned_by_one_press() {
+        let mut s = selected();
+        for key in [38, 37, 124, 123, 34, 124] {
+            tap(&mut s, key);
+        }
         assert_eq!(
-            next(None, &s, true),
-            Action::Begin(2, macos::monitors::fixture(1).unwrap())
+            s.active.as_ref().unwrap().steps,
+            [
+                Step::Arrow(123),
+                Step::Arrow(124),
+                Step::Arrow(124),
+                Step::Arrow(123),
+                Step::Focus(0)
+            ]
         );
     }
     #[test]
-    fn i_is_queued_after_direction_even_before_native_positioning() {
+    fn direct_i_can_retry_without_a_direction() {
         let mut s = selected();
-        key(&mut s, 38, Down);
-        key(&mut s, 34, Down);
-        assert_eq!(
-            next(None, &s, false),
-            Action::Begin(1, macos::monitors::fixture(0).unwrap())
-        );
-        assert_eq!(next(Some(1), &s, false), Action::Idle);
-        let Action::Send(direction) = next(Some(1), &s, true) else {
-            panic!()
-        };
-        assert_eq!(direction.key, 123);
-        s.steps.pop_front();
-        let Action::Send(focus) = next(Some(1), &s, true) else {
-            panic!()
-        };
-        assert_eq!(focus.key, 34);
-        s.steps.pop_front();
-        assert_eq!(next(Some(1), &s, true), Action::Idle);
-        s.finish_focus(1, true);
-        assert_eq!(next(Some(1), &s, true), Action::End);
-        key(&mut s, 124, Down);
-        assert!(s.steps.is_empty());
-        key(&mut s, 18, Up);
-        assert_eq!(next(None, &s, true), Action::Idle);
+        for success in [false, true] {
+            tap(&mut s, 34);
+            let a = s.active.as_mut().unwrap();
+            assert_eq!(a.steps.pop_front(), Some(Step::Focus(0)));
+            let id = a.id;
+            s.finish_focus(id, success);
+            assert_eq!(s.owns(id), !success);
+        }
     }
     #[test]
-    fn direct_i_waits_for_position_without_sending_direction() {
+    fn repeated_focus_never_accumulates_across_presses() {
         let mut s = selected();
-        key(&mut s, 34, Down);
-        assert_eq!(
-            next(None, &s, false),
-            Action::Begin(1, macos::monitors::fixture(0).unwrap())
-        );
-        assert_eq!(next(Some(1), &s, false), Action::Idle);
-        let Action::Send(focus) = next(Some(1), &s, true) else {
-            panic!()
-        };
-        assert_eq!(focus.key, 34);
-        assert_eq!(s.steps.len(), 1);
+        for _ in 0..200 {
+            tap(&mut s, 34);
+            assert_eq!(s.active.as_ref().unwrap().steps.len(), 1);
+            input(&mut s, 18, Up, true);
+            assert!(s.active.is_none());
+            input(&mut s, 18, Down, true);
+        }
     }
     #[test]
     fn topology_and_input_loss_discard_work() {
         for cancel in [Selection::invalidate, Selection::reset] {
             let mut s = selected();
-            key(&mut s, 124, Down);
+            tap(&mut s, 124);
             cancel(&mut s);
-            assert!(s.cancelled);
-            assert_eq!(s.selected, None);
-            assert!(s.steps.is_empty());
+            assert!(s.cancelled && s.active.is_none());
         }
     }
     #[test]

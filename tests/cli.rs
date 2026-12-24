@@ -23,6 +23,8 @@ fn usage_describes_the_opt_in_probe() {
             "Option+A",
             "Left/Right or J/L",
             "Tap I to focus target, with or without switching",
+            "end selection and cancel unsent steps",
+            "keep holding Option+N until focus moves",
             "lock",
             "--probe",
             "F20",

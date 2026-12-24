@@ -4,7 +4,10 @@ use std::{env, path::PathBuf, process::Command};
 fn main() {
     println!("cargo::rerun-if-changed=src/macos/space_row.h");
     println!("cargo::rerun-if-changed=src/macos/session_space.h");
+    println!("cargo::rerun-if-changed=src/macos/display_api.h");
+    println!("cargo::rerun-if-changed=src/macos/display_session.h");
     for name in [
+        "display_session",
         "finder",
         "apple_menu",
         "settings",

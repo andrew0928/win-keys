@@ -16,11 +16,18 @@ fn space_indicator_rejects_stale_and_intermediate_rows() {
     check("space-row");
 }
 
+#[test]
+#[ignore = "requires a stable GUI session, uses transparent nonactivating panels"]
+fn badge_geometry_and_session_lifetime() {
+    check("badge");
+}
+
 fn check(name: &str) {
     let binary =
         std::path::Path::new(env!("CARGO_BIN_EXE_win-keys")).with_file_name(format!("{name}-test"));
     let compiled = Command::new("/usr/bin/clang")
         .args([
+            "-Os",
             "-Wall",
             "-Werror",
             "-fobjc-arc",
@@ -30,6 +37,8 @@ fn check(name: &str) {
             "ApplicationServices",
             "-framework",
             "Carbon",
+            "-framework",
+            "QuartzCore",
             &format!("tests/{name}.m"),
             "-o",
         ])
@@ -37,5 +46,14 @@ fn check(name: &str) {
         .status()
         .unwrap();
     assert!(compiled.success());
-    assert!(Command::new(binary).status().unwrap().success());
+    assert!(Command::new(&binary).status().unwrap().success());
+    if name == "badge" {
+        assert!(
+            Command::new(binary)
+                .arg("--stress")
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 }
