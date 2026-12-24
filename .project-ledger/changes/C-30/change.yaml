@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-30
 title: 主鍵盤 0 納入螢幕選取的 L／I 防誤觸
-status: accepted
+status: closed
 description: PR
 refs:
 - S-27
@@ -18,10 +18,23 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-24T08:09:21.525Z
-updated_at: 2026-12-24T08:09:21.727Z
+updated_at: 2026-12-24T08:11:47.841Z
 data:
   acceptance_class: attributed_decision
   accepted_by: Codex
+  publication_evidence:
+  - delivery: delivery-18f42256c894f680-13ecc-0
+    environment: local/CI only; release evidence is separate
+    implementation_head: b481ab1b8ef2b2ddc3490aa7e00768e1554b39ee
+    integration_fingerprint: 54648f614c8a427352fad19d64553e6832aeee8b55e195d77359009bcf2ef4f6
+    integration_head: b481ab1b8ef2b2ddc3490aa7e00768e1554b39ee
+    producer:
+      binary_sha256: 683309411fb451cc9c1a7bdb068e415ffea89686dc4acf661efddad008f9b96c
+      cli_version: 5.0.4
+    story: S-29
+    verification_evidence:
+    - check-18f422567d281c18-13d05-0
+    verification_fingerprint: 54648f614c8a427352fad19d64553e6832aeee8b55e195d77359009bcf2ef4f6
   specs:
   - baseline: 409336b14d2c11784f7bf451f860cd1cc0b603f2ef42863131355eef44c69826
     capability: target-spaces

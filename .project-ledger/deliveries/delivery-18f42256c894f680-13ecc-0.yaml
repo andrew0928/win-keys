@@ -1,0 +1,36 @@
+schema_version: 1
+kind: delivery
+id: delivery-18f42256c894f680-13ecc-0
+title: Deliver S-29
+status: integrated
+description: ''
+refs:
+- S-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:11:47.355Z
+updated_at: 2026-12-24T08:11:47.512Z
+data:
+  attempt: attempt-18f42234ff1fd2f0-12ba1-0
+  evidence:
+  - check-18f422567d281c18-13d05-0
+  fingerprint: 54648f614c8a427352fad19d64553e6832aeee8b55e195d77359009bcf2ef4f6
+  head: b481ab1b8ef2b2ddc3490aa7e00768e1554b39ee
+  integration_head: b481ab1b8ef2b2ddc3490aa7e00768e1554b39ee
+  integration_producer:
+    binary_sha256: 683309411fb451cc9c1a7bdb068e415ffea89686dc4acf661efddad008f9b96c
+    cli_version: 5.0.4
+  operation: local_merge
+  producer:
+    binary_sha256: 683309411fb451cc9c1a7bdb068e415ffea89686dc4acf661efddad008f9b96c
+    cli_version: 5.0.4
+  tree_verified: true

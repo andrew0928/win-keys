@@ -2,7 +2,7 @@ schema_version: 1
 kind: story
 id: S-29
 title: 防止左 Option 加主鍵盤 0 後誤鎖或開啟設定
-status: pending
+status: integrated
 description: 延續 PR
 refs:
 - S-27
@@ -25,5 +25,6 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-24T08:09:21.839Z
-updated_at: 2026-12-24T08:09:21.839Z
-data: {}
+updated_at: 2026-12-24T08:11:47.512Z
+data:
+  delivery: delivery-18f42256c894f680-13ecc-0

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f4225665dd91f0-13c3e-0
+title: Records updated
+status: recorded
+description: b481ab1b8ef2b2ddc3490aa7e00768e1554b39ee 在 macOS 27.3 arm64、Rust 1.93.1 先重現 0 按住與先放開的兩項失敗，修正後 fmt、Clippy、debug 與 release 各 75 項測試、另跑 live_selection_matches_cli 及 release 建置通過。核對 CLI 版本及指南，doctor 回報該測試執行檔未授權。事件未送至系統，未切換服務或實測焦點轉移。
+refs:
+- attempt-18f42234ff1fd2f0-12ba1-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:11:45.699Z
+updated_at: 2026-12-24T08:11:45.699Z
+data:
+  recorded_at: 2026-12-24T08:11:45.699Z
+  revisions:
+    attempt-18f42234ff1fd2f0-12ba1-0: 4b99c6a65d93e7bd3b622667eace1057fbfeae8425f45943908d445d3c73674a
+  transitions:
+  - after_revision: 4b99c6a65d93e7bd3b622667eace1057fbfeae8425f45943908d445d3c73674a
+    before_revision: e1650354bd4e9d422dda96bb25655b14d4687292c0112333ac325b38173f6b51
+    from: running
+    id: attempt-18f42234ff1fd2f0-12ba1-0
+    kind: attempt
+    to: review
