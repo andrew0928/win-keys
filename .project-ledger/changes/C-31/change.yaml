@@ -1,0 +1,35 @@
+schema_version: 1
+kind: change
+id: C-31
+title: 螢幕選取以單次按鍵操作為資源隔離邊界
+status: accepted
+description: 每次有效的左 Option 加數字選取都取得獨立資源，放開任一鍵或退出選取立即停止。只保留服務層的按鍵配對與防誤觸。詳見 docs/design/display-session-isolation.md。
+refs:
+- S-27
+- S-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:43:05.332Z
+updated_at: 2026-12-24T08:43:05.528Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: Codex
+  specs:
+  - baseline: f93b61dd027ce0aed6510a55beca15d582836b8cafb0a161df2556a9c2147a18
+    capability: monitor-selection
+    path: .project-ledger/changes/C-31/specs/monitor-selection/spec.md
+  - baseline: 4f3c8897a9d8c2910740f97e4f56d2cffcce047e5201ef617395cc7408f2bcc3
+    capability: target-spaces
+    path: .project-ledger/changes/C-31/specs/target-spaces/spec.md
+  - baseline: fd146183a8b404274681e93ef831bad24c001f803e64b849a88922badfeea256
+    capability: badge-lifetime
+    path: .project-ledger/changes/C-31/specs/badge-lifetime/spec.md

@@ -1,0 +1,29 @@
+schema_version: 1
+kind: story
+id: S-30
+title: 隔離螢幕選取工作與原生資源，退出時完整釋放
+status: pending
+description: 依 docs/design/display-session-isolation.md 建立一次選取的唯一擁有者。驗證兩種放鍵、改選、取消、焦點、畫面更新與 200 次釋放，保留防誤觸及既有服務。專屬 feature/display-session-isolation 分支完成後合併 develop。
+refs:
+- S-27
+- S-29
+paths:
+- src
+- tests
+- docs
+- guides
+- README.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-31
+changes: []
+owner: null
+required_checks:
+- rust-tests
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:43:05.640Z
+updated_at: 2026-12-24T08:43:05.640Z
+data: {}
