@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-31
 title: 螢幕選取以單次按鍵操作為資源隔離邊界
-status: accepted
+status: closed
 description: 每次有效的左 Option 加數字選取都取得獨立資源，放開任一鍵或退出選取立即停止。只保留服務層的按鍵配對與防誤觸。詳見 docs/design/display-session-isolation.md。
 refs:
 - S-27
@@ -19,10 +19,23 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-24T08:43:05.332Z
-updated_at: 2026-12-24T08:43:05.528Z
+updated_at: 2026-12-24T09:08:12.780Z
 data:
   acceptance_class: attributed_decision
   accepted_by: Codex
+  publication_evidence:
+  - delivery: delivery-18f4256ae01eab90-3c0-0
+    environment: local/CI only; release evidence is separate
+    implementation_head: f07e608ce0d8c5e89b9c97ea48ce35efa068c5a4
+    integration_fingerprint: b1f881a7ed03b56d01ecc45c63537ddc734b39bd60c83e68ec59731574101a88
+    integration_head: f07e608ce0d8c5e89b9c97ea48ce35efa068c5a4
+    producer:
+      binary_sha256: 683309411fb451cc9c1a7bdb068e415ffea89686dc4acf661efddad008f9b96c
+      cli_version: 5.0.4
+    story: S-30
+    verification_evidence:
+    - check-18f42567af309b40-185c1-0
+    verification_fingerprint: b1f881a7ed03b56d01ecc45c63537ddc734b39bd60c83e68ec59731574101a88
   specs:
   - baseline: f93b61dd027ce0aed6510a55beca15d582836b8cafb0a161df2556a9c2147a18
     capability: monitor-selection

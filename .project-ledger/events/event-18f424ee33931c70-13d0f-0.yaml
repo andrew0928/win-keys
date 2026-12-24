@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f424ee33931c70-13d0f-0
+title: Records updated
+status: recorded
+description: 候選 737b198。macOS 27.3 arm64，Rust 1.93.1。debug 和 release 各 78 項自動測試通過，兩項圖形環境測試通過。實際兩台螢幕以透明面板驗證位置，200 輪弱參照歸零，另測 200 輪 AX 參照釋放。fmt、Clippy、Objective-C 警告檢查、release build、codesign 驗證、CLI 說明與指南通過。獨立執行檔初次 doctor 如預期顯示未授權。依使用者要求等待實機快捷鍵驗收，尚未合併 develop。
+refs:
+- attempt-18f4240c3847de00-bc50-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T08:59:16.713Z
+updated_at: 2026-12-24T08:59:16.713Z
+data:
+  recorded_at: 2026-12-24T08:59:16.713Z
+  revisions:
+    attempt-18f4240c3847de00-bc50-0: d0f76af15ebde36d89b4f6a2a2787c8be46c5de13b262b95df2a873708e39550
+  transitions:
+  - after_revision: d0f76af15ebde36d89b4f6a2a2787c8be46c5de13b262b95df2a873708e39550
+    before_revision: 71c459bc85221345f6a7c78821fd9ab0ffceb31bdd4708edfe8b05c78544d562
+    from: running
+    id: attempt-18f4240c3847de00-bc50-0
+    kind: attempt
+    to: review

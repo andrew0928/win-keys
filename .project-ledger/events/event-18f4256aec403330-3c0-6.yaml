@@ -1,0 +1,48 @@
+schema_version: 1
+kind: event
+id: event-18f4256aec403330-3c0-6
+title: Records updated
+status: recorded
+description: 使用者已完成雙螢幕操作及聚焦驗收，同意維持 I 單次聚焦行為並合併。專屬 feature 分支收錄程式碼及驗證後再併回 develop。
+refs:
+- delivery-18f4256ae01eab90-3c0-0
+- S-30
+- attempt-18f4240c3847de00-bc50-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T09:08:12.388Z
+updated_at: 2026-12-24T09:08:12.388Z
+data:
+  recorded_at: 2026-12-24T09:08:12.388Z
+  revisions:
+    S-30: ebda303f75996afa6c6650c5d90624711ac7a0a3550e0fbc5b1f4fb86f64c786
+    attempt-18f4240c3847de00-bc50-0: c10ceaff627443fe93655503684c3aaf76d854adb9cebe936457613e9e2479cb
+    delivery-18f4256ae01eab90-3c0-0: fb76427bbcf2081cc80ad931ed294b60f9ffaefb8566acf992f03affae62412e
+  transitions:
+  - after_revision: fb76427bbcf2081cc80ad931ed294b60f9ffaefb8566acf992f03affae62412e
+    before_revision: ec8e00f435eaead40c0eb9749ba28262615290780cc964a0e42a417d70d7da5f
+    from: prepared
+    id: delivery-18f4256ae01eab90-3c0-0
+    kind: delivery
+    to: integrated
+  - after_revision: ebda303f75996afa6c6650c5d90624711ac7a0a3550e0fbc5b1f4fb86f64c786
+    before_revision: 2fb55f9067f46e801aeb8928b6c7a7d9c9a3b6ca6ea254f181fee5194106e461
+    from: in_progress
+    id: S-30
+    kind: story
+    to: integrated
+  - after_revision: c10ceaff627443fe93655503684c3aaf76d854adb9cebe936457613e9e2479cb
+    before_revision: d0f76af15ebde36d89b4f6a2a2787c8be46c5de13b262b95df2a873708e39550
+    from: review
+    id: attempt-18f4240c3847de00-bc50-0
+    kind: attempt
+    to: done

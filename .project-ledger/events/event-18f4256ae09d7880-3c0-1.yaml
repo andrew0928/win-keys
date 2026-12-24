@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f4256ae09d7880-3c0-1
+title: Records updated
+status: recorded
+description: 使用者已完成雙螢幕操作及聚焦驗收，同意維持 I 單次聚焦行為並合併。專屬 feature 分支收錄程式碼及驗證後再併回 develop。
+refs:
+- delivery-18f4256ae01eab90-3c0-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-24T09:08:12.192Z
+updated_at: 2026-12-24T09:08:12.192Z
+data:
+  recorded_at: 2026-12-24T09:08:12.192Z
+  revisions:
+    delivery-18f4256ae01eab90-3c0-0: ec8e00f435eaead40c0eb9749ba28262615290780cc964a0e42a417d70d7da5f
+  transitions:
+  - after_revision: ec8e00f435eaead40c0eb9749ba28262615290780cc964a0e42a417d70d7da5f
+    before_revision: null
+    from: null
+    id: delivery-18f4256ae01eab90-3c0-0
+    kind: delivery
+    to: prepared
